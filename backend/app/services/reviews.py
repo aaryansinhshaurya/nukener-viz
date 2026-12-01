@@ -3,6 +3,11 @@ from sqlalchemy.orm import Session
 from app.models.review import Review
 
 
+def normalized_key(entity) -> tuple[str, str]:
+    """Annotation unit: mentions of one class sharing a normalized text are one entity."""
+    return entity.label, (entity.normalized_text or entity.text).strip().casefold()
+
+
 def get_latest_reviews_map(db: Session, entity_ids: list[uuid.UUID]) -> dict[uuid.UUID, Review]:
     """Reviews are append-only, so the 'current' verdict for an entity is
     just its most recent row. Returns {entity_id: latest Review}, only for

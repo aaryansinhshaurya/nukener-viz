@@ -42,6 +42,7 @@ def _serialize_project(db: Session, project_id: uuid.UUID) -> dict:
                 ent_list.append({
                     "id": str(e.id),
                     "text": e.text,
+                    "normalized_text": e.normalized_text,
                     "label": e.label,
                     "start_char": e.start_char,
                     "end_char": e.end_char,
@@ -182,6 +183,7 @@ def revert_to_version(db: Session, project_id: uuid.UUID, version: ProjectVersio
                     id=uuid.UUID(ent_blob["id"]),
                     chunk_id=chunk.id,
                     text=ent_blob["text"],
+                    normalized_text=ent_blob.get("normalized_text"),
                     label=ent_blob["label"],
                     start_char=ent_blob["start_char"],
                     end_char=ent_blob["end_char"],

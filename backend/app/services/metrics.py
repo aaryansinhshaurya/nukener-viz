@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from app.models.document import Document, Chunk, Entity, EntitySource
 from app.models.review import ReviewVerdict
-from app.services.reviews import get_latest_reviews_map
+from app.services.reviews import get_latest_reviews_map, normalized_key
 
 
 @dataclass
@@ -30,18 +30,31 @@ class MetricsResult:
     class_metrics: list[ClassMetricsResult]
 
 
-def _compute_counts(entities: list[Entity], latest_reviews: dict) -> dict:
-    """Return precision and coverage counts for one collection of predictions."""
-    tp = sum(
-        1 for entity in entities
-        if (review := latest_reviews.get(entity.id)) is not None
-        and review.verdict == ReviewVerdict.TP
-    )
-    fp = sum(
-        1 for entity in entities
-        if (review := latest_reviews.get(entity.id)) is not None
-        and review.verdict == ReviewVerdict.FP
-    )
+@dataclass
+class _Unit:
+    """One normalized entity within one document (its mentions merged)."""
+    label: str
+    review: Optional[object]
+
+
+def _to_units(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> list[_Unit]:
+    """Merge mentions sharing (document, class, normalized text); latest review wins."""
+    units: dict[tuple, _Unit] = {}
+    for entity, document_id in rows:
+        if entity.source != EntitySource.MODEL:
+            continue
+        review = latest_reviews.get(entity.id)
+        unit = units.setdefault((document_id, *normalized_key(entity)), _Unit(entity.label, None))
+        if review is not None and (unit.review is None
+                                   or (review.created_at, review.id) > (unit.review.created_at, unit.review.id)):
+            unit.review = review
+    return list(units.values())
+
+
+def _compute_counts(entities: list[_Unit], latest_reviews: dict = None) -> dict:
+    """Return precision and coverage counts for one collection of normalized entities."""
+    tp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.TP)
+    fp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.FP)
     total_model = len(entities)
     reviewed_model = tp + fp
 
@@ -58,44 +71,44 @@ def _compute_counts(entities: list[Entity], latest_reviews: dict) -> dict:
     }
 
 
-def _compute_metrics_for_entities(entities: list[Entity], latest_reviews: dict) -> MetricsResult:
-    """Compute overall and per-class metrics for model predictions."""
-    model_entities = [e for e in entities if e.source == EntitySource.MODEL]
+def _compute_metrics_for_entities(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> MetricsResult:
+    """Compute overall and per-class metrics on normalized entities."""
+    model_entities = _to_units(rows, latest_reviews)
     entities_by_label = defaultdict(list)
     for entity in model_entities:
         entities_by_label[entity.label].append(entity)
 
     class_metrics = [
-        ClassMetricsResult(label=label, **_compute_counts(class_entities, latest_reviews))
+        ClassMetricsResult(label=label, **_compute_counts(class_entities))
         for label, class_entities in sorted(
             entities_by_label.items(), key=lambda item: item[0].casefold()
         )
     ]
 
     return MetricsResult(
-        **_compute_counts(model_entities, latest_reviews),
+        **_compute_counts(model_entities),
         class_metrics=class_metrics,
     )
 
 
 def get_document_metrics(db: Session, document_id: uuid.UUID) -> MetricsResult:
-    entities = (
-        db.query(Entity)
+    rows = (
+        db.query(Entity, Chunk.document_id)
         .join(Chunk, Entity.chunk_id == Chunk.id)
         .filter(Chunk.document_id == document_id)
         .all()
     )
-    latest_reviews = get_latest_reviews_map(db, [e.id for e in entities])
-    return _compute_metrics_for_entities(entities, latest_reviews)
+    latest_reviews = get_latest_reviews_map(db, [e.id for e, _ in rows])
+    return _compute_metrics_for_entities(rows, latest_reviews)
 
 
 def get_project_metrics(db: Session, project_id: uuid.UUID) -> MetricsResult:
-    entities = (
-        db.query(Entity)
+    rows = (
+        db.query(Entity, Chunk.document_id)
         .join(Chunk, Entity.chunk_id == Chunk.id)
         .join(Document, Chunk.document_id == Document.id)
         .filter(Document.project_id == project_id)
         .all()
     )
-    latest_reviews = get_latest_reviews_map(db, [e.id for e in entities])
-    return _compute_metrics_for_entities(entities, latest_reviews)
+    latest_reviews = get_latest_reviews_map(db, [e.id for e, _ in rows])
+    return _compute_metrics_for_entities(rows, latest_reviews)

@@ -18,7 +18,7 @@ from app.services.reviews import get_latest_reviews_map
 router = APIRouter(prefix="/projects/{project_id}", tags=["exports"])
 ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
 FIELDS = ["document_id", "source", "cleaned_title", "chunk_id", "chunk_text",
-          "entity_text", "entity_class", "entity_confidence_score", "start_char", "end_char",
+          "entity_text", "entity_normalized_text", "entity_class", "entity_confidence_score", "start_char", "end_char",
           "verdict", "reviewer", "review_note"]
 
 
@@ -53,7 +53,8 @@ def export_reviews(project_id: uuid.UUID, format: str = "csv",
                     "document_id": doc.doc_id_external,
                     "source": doc.source, "cleaned_title": doc.cleaned_title,
                     "chunk_id": chunk.chunk_id_external, "chunk_text": chunk.text,
-                    "entity_text": entity.text, "entity_class": entity.label,
+                    "entity_text": entity.text, "entity_normalized_text": entity.normalized_text or entity.text,
+                    "entity_class": entity.label,
                     "entity_confidence_score": entity.confidence_score,
                     "start_char": entity.start_char, "end_char": entity.end_char,
                     "verdict": review.verdict.value if review else None,

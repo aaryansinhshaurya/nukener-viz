@@ -15,7 +15,8 @@ let S = {
   chunkIndex: new Map(), // chunk_id_external -> chunk obj (with entities)
   entityIndex: new Map(),   // entity id -> {entity, chunkIdExternal}
   entityCounts: {}, labels: new Set(), activeLabels: new Set(), lStyle: {},
-  openEntityId: null, saving: new Set(),
+  openEntityId: null, openSide: "orig", saving: new Set(),
+  units: new Map(),         // normalized-entity key -> {label, ents:[...mentions]}
   locks: {},                // doc_id_external -> {locked_by, locked_by_name}
   ws: null, wsRetry: null,
   tab: "annotate",
@@ -53,6 +54,29 @@ const escJ = s => String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'")
 const pct  = v => (v != null ? (v*100).toFixed(1)+"%" : "—");
 const wsUrl = () => API_BASE_URL.replace(/^http/, "ws");
 function _qs(id) { return document.getElementById(id); }
+
+/* Whole sidebar slides in/out. Hidden by default; the choice is remembered. */
+function setSidebar(open) {
+  _qs("bodyRow").classList.toggle("sidebar-collapsed", !open);
+  _qs("sidebarToggle").setAttribute("aria-expanded", String(open));
+  localStorage.setItem("nfkd-viz-sidebar", open ? "open" : "closed");
+}
+function toggleSidebar() { setSidebar(_qs("bodyRow").classList.contains("sidebar-collapsed")); }
+
+/* Sidebar panels start expanded; the .open class expands them. */
+function togglePanel(id) {
+  const panel = _qs(id);
+  const open = panel.classList.toggle("open");
+  panel.querySelector(".panel-header").setAttribute("aria-expanded", String(open));
+}
+function panelKey(ev, id) {
+  if (ev.target !== ev.currentTarget || (ev.key !== "Enter" && ev.key !== " ")) return;
+  ev.preventDefault(); togglePanel(id);
+}
+
+/* Annotation unit = class + normalized text. Mentions sharing it are reviewed together. */
+const normText = e => e.normalized_text || e.text;
+const unitKey = e => `${e.label}\u0001${normText(e).trim().toLowerCase()}`;
 
 function togglePasswordVisibility(inputId, button) {
   const input = _qs(inputId);
@@ -126,6 +150,7 @@ async function tryRefreshToken() {
    ══════════════════════════════════════════════════════════ */
 window.addEventListener("DOMContentLoaded", async () => {
   updateThemeButtons();
+  setSidebar(localStorage.getItem("nfkd-viz-sidebar") === "open");   // default: hidden
   checkApiStatus();
   const params = new URLSearchParams(location.search);
   S.pendingInvite = params.get("invite");
@@ -558,7 +583,7 @@ async function openProject(pid, name = "") {
   Object.assign(S, {
     documents: [], currentDoc: null, docDetail: null, chunkIndex: new Map(),
     entityIndex: new Map(), entityCounts: {}, labels: new Set(), activeLabels: new Set(),
-    lStyle: {}, openEntityId: null, locks: {}, versionPreview: null,
+    lStyle: {}, openEntityId: null, units: new Map(), locks: {}, versionPreview: null,
   });
 
   hideModal();
@@ -619,9 +644,7 @@ function resetUI() {
 }
 
 function updateStats() {
-  const totalChunks = S.documents.reduce((n, d) => n + d.chunk_count, 0);
   _qs("sDoc").textContent = `${S.documents.length} docs`;
-  _qs("sChunk").textContent = `${totalChunks} chunks`;
   const totalEnt = Object.values(S.entityCounts).reduce((a,b)=>a+b,0);
   _qs("sEnt").textContent = `${totalEnt} entities`;
   _qs("sType").textContent = `${S.labels.size} types`;
@@ -638,7 +661,6 @@ function buildDocList() {
       <div class="doc-pip"></div>
       <div class="doc-name" title="${escA(d.cleaned_title || d.doc_id_external)}">${esc(d.cleaned_title || d.doc_id_external)}</div>
       ${glyph}
-      <div class="doc-count">${d.chunk_count}</div>
     </div>`;
   }).join("");
   _qs("docList").onclick = e => {
@@ -738,11 +760,14 @@ window.addEventListener("pagehide", () => {
 function updateDocHeader() {
   const d = S.docDetail;
   if (!d) return;
-  const entCount = d.chunks.reduce((n,s)=>n+s.entities.filter(e=>e.source==="model").length, 0);
-  const reviewedCount = d.chunks.reduce((n,s)=>n+s.entities.filter(e=>e.source==="model" && e.current_review).length, 0);
-  _qs("mainDocTitle").innerHTML = `${esc(d.cleaned_title || d.doc_id_external)} <span class="source-note">· ${esc(d.doc_id_external)}${d.source ? ` · ${esc(d.source)}` : ""}</span>`;
-  _qs("mainDocBadge").textContent = `${d.chunks.length} chunks · ${entCount} entities`;
-  _qs("progressChip").textContent = `${reviewedCount}/${entCount} reviewed`;
+  const mentions = d.chunks.reduce((n,s)=>n+s.entities.filter(e=>e.source==="model").length, 0);
+  const unitCount = S.units.size;
+  const reviewedCount = [...S.units.values()].filter(u => u.ents.some(e => e.current_review)).length;
+  _qs("mainDocTitle").textContent = d.cleaned_title || d.doc_id_external;
+  _qs("mainDocMeta").innerHTML = `<span class="meta-chip mono">${esc(d.doc_id_external)}</span>${d.source ? `<span class="meta-chip">${esc(d.source)}</span>` : ""}`;
+  _qs("mainDocBadge").textContent = `${unitCount} entities · ${mentions} mentions`;
+  _qs("progressChip").textContent = `${reviewedCount}/${unitCount} reviewed`;
+  _qs("progressFill").style.width = unitCount ? `${(100 * reviewedCount / unitCount).toFixed(1)}%` : "0%";
 
   const lock = S.locks[S.currentDoc];
   const chip = _qs("lockChip");
@@ -768,13 +793,18 @@ function updateDocHeader() {
 function indexDocDetail() {
   S.chunkIndex = new Map();
   S.entityIndex = new Map();
-  S.entityCounts = {}; S.labels = new Set();
+  S.entityCounts = {}; S.labels = new Set(); S.units = new Map();
   for (const sent of S.docDetail.chunks) {
     recoverNestedHighlights(sent);
     S.chunkIndex.set(sent.chunk_id_external, sent);
     for (const ent of sent.entities.filter(e => e.source === "model")) {
       S.entityIndex.set(ent.id, { entity: ent, chunkIdExternal: sent.chunk_id_external });
-      S.entityCounts[ent.label] = (S.entityCounts[ent.label]||0) + 1;
+      const key = unitKey(ent);
+      if (!S.units.has(key)) {
+        S.units.set(key, { label: ent.label, ents: [] });
+        S.entityCounts[ent.label] = (S.entityCounts[ent.label]||0) + 1;   // counts normalized entities
+      }
+      S.units.get(key).ents.push(ent);
       S.labels.add(ent.label);
       if (!S.activeLabels.has(ent.label)) S.activeLabels.add(ent.label);
     }
@@ -863,45 +893,70 @@ function renderChunks(preserveScroll = false) {
   const mainBody = _qs("mainBody");
   const scrollTop = mainBody.scrollTop;
   const editable = canEditCurrentDoc();
+  const extrasList = (items, side) => items.length
+    ? `<div class="unlocated-list"><div class="unlocated-heading">Entities without an inline highlight</div>
+        ${items.map(ent => `<div class="unlocated-row" data-type="${escA(ent.label)}">${buildEntitySpan(ent, side === "norm" ? normText(ent) : ent.text, null, side)}<span class="unlocated-class">${esc(ent.label)}</span>${ent.confidence_score == null ? "" : `<span class="unlocated-score">Confidence ${esc(ent.confidence_score)}</span>`}</div>`).join("")}</div>`
+    : "";
   _qs("chunkPane").innerHTML = S.docDetail.chunks.map(sent => {
-    const unlocated = sent.entities.filter(e => e.source === "model" && (e.start_char == null || e.end_char == null));
+    const orig = buildSentHTML(sent, "orig");
+    const norm = buildSentHTML(sent, "norm");
     return `
     <div class="sent-card">
-      <div class="sent-meta">${esc(S.docDetail.doc_id_external)} · ${esc(sent.chunk_id_external)}</div>
-      <div class="sent-text" data-sent="${escA(sent.chunk_id_external)}" data-editable="${editable}">${buildSentHTML(sent)}</div>
-      ${unlocated.length ? `<div class="unlocated-list"><div class="unlocated-heading">Entities from the dataset without a text highlight</div>
-        ${unlocated.map(ent => `<div class="unlocated-row" data-type="${escA(ent.label)}">${buildEntitySpan(ent)}<span class="unlocated-class">${esc(ent.label)}</span>${ent.confidence_score == null ? "" : `<span class="unlocated-score">Confidence ${esc(ent.confidence_score)}</span>`}</div>`).join("")}</div>` : ""}
+      ${sent.chunk_id_external !== S.docDetail.doc_id_external ? `<div class="sent-meta">${esc(sent.chunk_id_external)}</div>` : ""}
+      <div class="dual">
+        <section class="dual-col">
+          <header class="dual-head"><span class="dual-title">Original</span><span class="dual-sub">entity_text</span></header>
+          <div class="sent-text" data-sent="${escA(sent.chunk_id_external)}" data-editable="${editable}">${orig.html}</div>
+          ${extrasList(orig.extras, "orig")}
+        </section>
+        <section class="dual-col">
+          <header class="dual-head"><span class="dual-title">Normalized</span><span class="dual-sub">entity_normalized_text</span></header>
+          <div class="sent-text" data-editable="${editable}">${norm.html}</div>
+          ${extrasList(norm.extras, "norm")}
+        </section>
+      </div>
     </div>`;
   }).join("");
   mainBody.scrollTop = preserveScroll ? scrollTop : 0;
   applyVisibility();
 }
 
-function buildSentHTML(sent) {
+/* Build one pane of a chunk. side "orig" shows entity_text in place;
+   side "norm" swaps every top-level span for its normalized text.
+   `extras` collects entities that have no inline span in this pane. */
+function buildSentHTML(sent, side = "orig") {
   const text = sent.text || "";
-  const ents = sent.entities
-    .filter(e => e.source === "model" && Number.isInteger(e.start_char) && Number.isInteger(e.end_char)
+  const model = sent.entities.filter(e => e.source === "model");
+  const extras = model.filter(e => e.start_char == null || e.end_char == null);
+  const ents = model
+    .filter(e => Number.isInteger(e.start_char) && Number.isInteger(e.end_char)
       && 0 <= e.start_char && e.start_char < e.end_char && e.end_char <= text.length)
     .sort((a,b) => a.start_char-b.start_char || b.end_char-a.end_char);
   const roots = [], stack = [];
   for (const ent of ents) {
     while (stack.length && ent.start_char >= stack[stack.length - 1].ent.end_char) stack.pop();
-    if (stack.length && ent.end_char > stack[stack.length - 1].ent.end_char) continue;
+    if (stack.length && ent.end_char > stack[stack.length - 1].ent.end_char) { extras.push(ent); continue; }  // crossing span
     const node = {ent, children: []};
     (stack.length ? stack[stack.length - 1].children : roots).push(node);
     stack.push(node);
   }
+  const collect = nodes => nodes.forEach(n => { extras.push(n.ent); collect(n.children); });
   function renderRange(start, end, nodes) {
     let html = "", cursor = start;
     for (const node of nodes) {
       html += esc(text.slice(cursor, node.ent.start_char));
-      const nested = renderRange(node.ent.start_char, node.ent.end_char, node.children);
-      html += buildEntitySpan(node.ent, text.slice(node.ent.start_char, node.ent.end_char), nested);
+      if (side === "norm") {
+        collect(node.children);   // nested mentions cannot sit inside a replaced span
+        html += buildEntitySpan(node.ent, normText(node.ent), null, "norm");
+      } else {
+        const nested = renderRange(node.ent.start_char, node.ent.end_char, node.children);
+        html += buildEntitySpan(node.ent, text.slice(node.ent.start_char, node.ent.end_char), nested, "orig");
+      }
       cursor = node.ent.end_char;
     }
     return html + esc(text.slice(cursor, end));
   }
-  return renderRange(0, text.length, roots);
+  return { html: renderRange(0, text.length, roots), extras };
 }
 
 function getStyle(label) {
@@ -922,33 +977,36 @@ function getStyle(label) {
   return S.lStyle[label];
 }
 
-function buildEntitySpan(ent, displayText = ent.text, nestedHTML = null) {
+function buildEntitySpan(ent, displayText = ent.text, nestedHTML = null, side = "orig") {
   const s = getStyle(ent.label);
   const verdict = ent.current_review ? ent.current_review.verdict.toLowerCase() : "none";
   const saving = S.saving.has(ent.id);
   const dis = saving ? "disabled" : "";
   const editable = canEditCurrentDoc();
-  const isOpen = S.openEntityId === ent.id;
+  const isOpen = S.openEntityId === ent.id && S.openSide === side;
   const eidJs = escJ(ent.id);
 
+  const norm = normText(ent);
+  const mapping = norm !== ent.text ? `${ent.text} → ${norm}` : ent.text;
   const reviewer = ent.current_review ? ` · last: ${esc(ent.current_review.reviewer_name)}` : "";
   const confidence = ent.confidence_score == null ? "" : `<span class="ent-confidence" title="Model confidence score">Confidence ${esc(ent.confidence_score)}</span>`;
   const bar = `<span class="ent-bar" onclick="event.stopPropagation()">
-      <span class="ent-label-tip" title="${escA(ent.text)} · ${escA(ent.label)}${escA(reviewer)}">${esc(ent.text)} · ${esc(ent.label)}${reviewer}</span>
+      <span class="ent-label-tip" title="${escA(mapping)} · ${escA(ent.label)}${escA(reviewer)}">${esc(mapping)} · ${esc(ent.label)}${reviewer}</span>
       ${confidence}
       <button class="ent-btn ent-btn-tp ${verdict==='tp'?'ent-active-tp':''}" ${dis||!editable?"disabled":""} onclick="setVerdict('${eidJs}','TP',event)">TP</button>
       <button class="ent-btn ent-btn-fp ${verdict==='fp'?'ent-active-fp':''}" ${dis||!editable?"disabled":""} onclick="setVerdict('${eidJs}','FP',event)">FP</button>
     </span>`;
 
-  return `<span class="ent-wrap ${isOpen?"open":""}"><span class="entity verdict-${verdict}" style="background:${s.bg};border-bottom-color:${s.bd}" data-type="${escA(ent.label)}" data-eid="${escA(ent.id)}" title="${escA(ent.text)}" onclick="toggleEntityBar('${eidJs}',event)">${nestedHTML === null ? esc(displayText) : nestedHTML}</span>${bar}</span>`;
+  return `<span class="ent-wrap ${isOpen?"open":""}"><span class="entity verdict-${verdict}" style="background:${s.bg};border-bottom-color:${s.bd}" data-type="${escA(ent.label)}" data-eid="${escA(ent.id)}" title="${escA(mapping)}" onclick="toggleEntityBar('${eidJs}','${side}',event)">${nestedHTML === null ? esc(displayText) : nestedHTML}</span>${bar}</span>`;
 }
 
-function toggleEntityBar(id, ev) {
+function toggleEntityBar(id, side, ev) {
   if (ev) ev.stopPropagation();
   const ref = S.entityIndex.get(id);
   if (ref && !S.activeLabels.has(ref.entity.label)) return;
-  const prev = S.openEntityId;
-  S.openEntityId = prev === id ? null : id;
+  const same = S.openEntityId === id && S.openSide === side;
+  S.openEntityId = same ? null : id;
+  S.openSide = side;
   rerenderEntity(id);
 }
 function closeMenu() {
@@ -975,7 +1033,9 @@ async function setVerdict(entityId, verdict, ev) {
       // resubmitting the same verdict is a no-op visually.
     } else {
       const review = await api(`/projects/${S.pid}/entities/${entityId}/review`, { method: "POST", body: { verdict } });
-      ref.entity.current_review = review;
+      // The backend applies the verdict to every mention sharing the normalized text.
+      const unit = S.units.get(unitKey(ref.entity));
+      for (const mention of unit ? unit.ents : [ref.entity]) mention.current_review = review;
     }
   } catch (e) {
     alert("Could not save review: " + e.message);
@@ -1043,8 +1103,8 @@ function metricCards(m, title) {
   return `<h4 style="margin:0 0 10px;font-size:13.5px">${esc(title)}</h4>
     <div class="metric-cards">
       <div class="metric-card"><div class="metric-val" style="color:#12a454">${pct(m.precision)}</div><div class="metric-lbl">Overall precision</div><div class="metric-sub">TP=${m.tp} / FP=${m.fp}</div></div>
-      <div class="metric-card"><div class="metric-val" style="color:#0a84ff">${m.percent_reviewed}%</div><div class="metric-lbl">Review coverage</div><div class="metric-sub">${m.reviewed_model_entities} of ${m.total_model_entities} predictions</div></div>
-      <div class="metric-card"><div class="metric-val">${m.tp + m.fp}</div><div class="metric-lbl">Reviewed predictions</div><div class="metric-sub">${m.tp} TP · ${m.fp} FP</div></div>
+      <div class="metric-card"><div class="metric-val" style="color:#0a84ff">${m.percent_reviewed}%</div><div class="metric-lbl">Review coverage</div><div class="metric-sub">${m.reviewed_model_entities} of ${m.total_model_entities} normalized entities</div></div>
+      <div class="metric-card"><div class="metric-val">${m.tp + m.fp}</div><div class="metric-lbl">Reviewed entities</div><div class="metric-sub">${m.tp} TP · ${m.fp} FP</div></div>
     </div>`;
 }
 function classMetricsTable(m, title) {
@@ -1060,7 +1120,7 @@ function classMetricsTable(m, title) {
     ${rows ? `<div style="overflow-x:auto"><table class="metrics-table">
       <thead><tr><th>Class</th><th>TP</th><th>FP</th><th>Precision</th><th>Reviewed / Total</th><th>Coverage</th></tr></thead>
       <tbody>${rows}</tbody>
-    </table></div>` : `<div class="empty-state">No model predictions</div>`}`;
+    </table></div>` : `<div class="empty-state">No normalized entities</div>`}`;
 }
 function renderMetrics(project, doc) {
   let html = `<div class="btn-group" style="margin-bottom:16px"><button class="btn btn-ghost" onclick="downloadExport('csv')">Export CSV</button><button class="btn btn-ghost" onclick="downloadExport('json')">Export JSON</button></div>`
@@ -1257,7 +1317,7 @@ function showVersionDocument(index) {
       <div class="snapshot-entities">${chunk.entities.map(entity => {
         const reviews = entity.reviews || [];
         const latest = reviews.length ? [...reviews].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).at(-1) : null;
-        return `<span class="snapshot-entity">${esc(entity.text)} · ${esc(entity.label)} · ${esc(latest?.verdict || "unreviewed")}</span>`;
+        return `<span class="snapshot-entity">${esc(entity.text)}${entity.normalized_text && entity.normalized_text !== entity.text ? ` → ${esc(entity.normalized_text)}` : ""} · ${esc(entity.label)} · ${esc(latest?.verdict || "unreviewed")}</span>`;
       }).join("") || `<span class="metric-sub">No predictions</span>`}</div></div>`).join("");
 }
 

@@ -7,6 +7,7 @@ from app.schemas.review import ReviewOut
 
 class EntityIn(BaseModel):
     entity_text: str
+    entity_normalized_text: str | None = None
     entity_class: str
     entity_confidence_score: float | None = None
     start_char: int | None = None
@@ -20,6 +21,7 @@ class EntityIn(BaseModel):
             raise ValueError(f"invalid offsets for entity {self.entity_text!r}")
         if not self.entity_text or not self.entity_class:
             raise ValueError("entity_text and entity_class cannot be empty")
+        self.entity_normalized_text = (self.entity_normalized_text or "").strip() or self.entity_text
         return self
 
 
@@ -30,6 +32,18 @@ class ChunkIn(BaseModel):
     chunk_id: str
     chunk_text: str
     entities: list[EntityIn] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_document_records(cls, data):
+        """Document-level uploads (cleaned_content, no chunk_id) load as one chunk per document."""
+        if isinstance(data, dict):
+            data = {**data}
+            if "chunk_text" not in data and "cleaned_content" in data:
+                data["chunk_text"] = data["cleaned_content"]
+            if not data.get("chunk_id"):
+                data["chunk_id"] = data.get("document_id")
+        return data
 
     @field_validator("source", "cleaned_title", mode="before")
     @classmethod
@@ -50,6 +64,7 @@ class EntityOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     text: str
+    normalized_text: str
     label: str
     start_char: int | None
     end_char: int | None

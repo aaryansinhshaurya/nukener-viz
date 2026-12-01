@@ -53,8 +53,11 @@ def _parse_entities(raw, row_label: str) -> list[dict]:
 def parse_csv(file_bytes: bytes) -> List[ChunkIn]:
     try:
         reader = csv.DictReader(io.StringIO(file_bytes.decode("utf-8-sig")))
-        required = {"source", "document_id", "cleaned_title", "chunk_id", "chunk_text", "entities", "triplets"}
-        missing = required - set(reader.fieldnames or [])
+        fields = set(reader.fieldnames or [])
+        # Document-level: document_id, cleaned_content, entities (source/cleaned_title optional).
+        # chunk_text is still accepted in place of cleaned_content for older files.
+        text_col = "cleaned_content" if "cleaned_content" in fields else "chunk_text"
+        missing = {"document_id", text_col, "entities"} - fields
         if missing:
             raise IngestionError([f"CSV is missing columns: {', '.join(sorted(missing))}"])
         chunks, errors = [], []
@@ -62,7 +65,8 @@ def parse_csv(file_bytes: bytes) -> List[ChunkIn]:
             try:
                 if None in row:
                     raise ValueError("more values than CSV columns")
-                data = {key: row[key] for key in ("source", "document_id", "cleaned_title", "chunk_id", "chunk_text")}
+                data = {key: row[key] for key in ("source", "document_id", "cleaned_title", "chunk_id") if key in row}
+                data["chunk_text"] = row[text_col]
                 data["entities"] = _parse_entities(row["entities"], f"Row {number}")
                 chunks.append(ChunkIn(**data))
             except Exception as exc:

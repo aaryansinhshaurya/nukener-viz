@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20260920-static-auth">
+<link rel="stylesheet" href="style.css?v=20261201-doc-only">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -113,7 +113,7 @@
         <input type="file" id="uploadFileInput" accept=".csv,.json,.jsonl" style="display:none">
         <div class="upload-icon">📂</div>
         <div class="upload-label">Click to upload or drag &amp; drop</div>
-        <div class="upload-sub">CSV, JSON, or JSONL — document_id, source, cleaned_title, chunk_id, chunk_text, entities, triplets. Every item in entities is loaded; exact text and equivalent mathematical notation are highlighted. The rest are listed below the chunk.</div>
+        <div class="upload-sub">CSV, JSON, or JSONL — document_id, source, cleaned_title, cleaned_content (or chunk_id + chunk_text), entities[entity_text, entity_normalized_text, entity_class, entity_confidence_score]. Every entity is loaded; triplets are ignored. Matches are highlighted on the original text and shown in normalized form beside it.</div>
       </label>
       <div id="uploadStatus" class="status-line"></div>
     </div>
@@ -145,6 +145,9 @@
 
   <header class="topbar glass">
     <div class="topbar-brand">
+      <button class="sidebar-toggle" id="sidebarToggle" type="button" onclick="toggleSidebar()" aria-label="Show or hide sidebar" aria-expanded="false" title="Show / hide sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
       <span class="brand-icon">🏷️</span>
       <div>
         <div class="brand-name">NFKD NER Review</div>
@@ -155,7 +158,6 @@
     <div class="topbar-right">
       <div class="stat-row" id="statRow" style="display:none">
         <span class="chip" id="sDoc">0 docs</span>
-        <span class="chip" id="sChunk">0 chunks</span>
         <span class="chip" id="sEnt">0 entities</span>
         <span class="chip" id="sType">0 types</span>
       </div>
@@ -172,23 +174,26 @@
     </div>
   </header>
 
-  <div class="body-row">
+  <div class="body-row sidebar-collapsed" id="bodyRow">
 
     <aside class="sidebar">
-      <div class="panel glass-sm">
-        <div class="panel-header">Documents<span class="badge" id="docCountBadge">0</span></div>
-        <div class="doc-list" id="docList"></div>
+      <!-- Whole sidebar slides in/out via #sidebarToggle (hidden by default); panels inside are collapsible -->
+      <div class="panel glass-sm collapsible open" id="docPanel">
+        <div class="panel-header" role="button" tabindex="0" aria-expanded="true" onclick="togglePanel('docPanel')" onkeydown="panelKey(event,'docPanel')">
+          <span class="chev" aria-hidden="true">›</span><span class="panel-title">Documents</span><span class="badge" id="docCountBadge">0</span>
+        </div>
+        <div class="panel-body"><div class="doc-list" id="docList"></div></div>
       </div>
 
-      <div class="panel glass-sm" id="legendCard" style="display:none">
-        <div class="panel-header">
-          Entity Types
+      <div class="panel glass-sm collapsible open" id="legendCard" style="display:none">
+        <div class="panel-header" role="button" tabindex="0" aria-expanded="true" onclick="togglePanel('legendCard')" onkeydown="panelKey(event,'legendCard')">
+          <span class="chev" aria-hidden="true">›</span><span class="panel-title">Entity Types</span>
           <div class="btn-group">
-            <button class="btn-tiny" onclick="selectAllLabels()">All</button>
-            <button class="btn-tiny" onclick="deselectAllLabels()">None</button>
+            <button class="btn-tiny" onclick="event.stopPropagation(); selectAllLabels()">All</button>
+            <button class="btn-tiny" onclick="event.stopPropagation(); deselectAllLabels()">None</button>
           </div>
         </div>
-        <div class="legend-list" id="legendItems"></div>
+        <div class="panel-body"><div class="legend-list" id="legendItems"></div></div>
       </div>
     </aside>
 
@@ -196,17 +201,30 @@
       <div class="glass main-card">
 
         <div class="main-header" id="mainHeader" style="display:none">
-          <div class="main-doc-title" id="mainDocTitle">—</div>
-          <span class="badge" id="mainDocBadge"></span>
-          <span class="progress-chip" id="progressChip">0/0 reviewed</span>
-          <span class="lock-chip" id="lockChip" style="display:none"></span>
-          <button class="btn-tiny" id="unlockBtn" style="display:none" onclick="manualUnlockClick()"></button>
-
-          <div class="tabs" style="margin-left:auto">
-            <button class="tab active" data-tab="annotate" onclick="showTab('annotate')">Annotate</button>
-            <button class="tab" data-tab="metrics"  onclick="showTab('metrics')">Metrics</button>
-            <button class="tab" data-tab="team"     onclick="showTab('team')">Team</button>
-            <button class="tab" data-tab="versions" onclick="showTab('versions')">Versions</button>
+          <div class="mh-top">
+            <div class="mh-title-block">
+              <div class="mh-meta" id="mainDocMeta"></div>
+              <h2 class="main-doc-title" id="mainDocTitle">—</h2>
+            </div>
+            <div class="mh-lock">
+              <span class="lock-chip" id="lockChip" style="display:none"></span>
+              <button class="btn-tiny" id="unlockBtn" style="display:none" onclick="manualUnlockClick()"></button>
+            </div>
+          </div>
+          <div class="mh-bottom">
+            <div class="mh-stats">
+              <span class="badge" id="mainDocBadge"></span>
+              <div class="progress-wrap">
+                <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+                <span class="progress-chip" id="progressChip">0/0 reviewed</span>
+              </div>
+            </div>
+            <div class="tabs">
+              <button class="tab active" data-tab="annotate" onclick="showTab('annotate')">Annotate</button>
+              <button class="tab" data-tab="metrics"  onclick="showTab('metrics')">Metrics</button>
+              <button class="tab" data-tab="team"     onclick="showTab('team')">Team</button>
+              <button class="tab" data-tab="versions" onclick="showTab('versions')">Versions</button>
+            </div>
           </div>
         </div>
 
@@ -216,7 +234,7 @@
             <h2>Open a project to begin</h2>
             <p>Create or open a project using the <strong>⊕ Projects</strong> button above.</p>
             <div class="format-hint">
-              <div class="hint-block"><strong>CSV columns</strong><br>source, document_id, cleaned_title, chunk_id, chunk_text, entities, triplets<br><code>entities: [{"entity_text":"...","entity_class":"...","start_char":0,"end_char":3}]</code></div>
+              <div class="hint-block"><strong>CSV columns</strong><br>document_id, source, cleaned_title, cleaned_content, entities<br><code>entities: [{"entity_text":"...","entity_normalized_text":"...","entity_class":"..."}]</code></div>
               <div class="hint-block">Every entity in the dataset is loaded. Exact matches, including one entity nested inside another, are highlighted. Entries without a text match appear below the chunk.</div>
               <div class="hint-block"><strong>JSON / JSONL</strong><br>Upload a JSON list of chunk objects or one chunk object per line. Every entity in the entities array is shown.</div>
             </div>
@@ -232,6 +250,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261013-auto-offsets"></script>
+<script src="app.js?v=20261201-doc-only"></script>
 </body>
 </html>

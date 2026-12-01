@@ -67,6 +67,7 @@ def upload_dataset(
         for prediction in item.entities:
             db.add(Entity(
                 chunk_id=chunk.id, text=prediction.entity_text,
+                normalized_text=prediction.entity_normalized_text,
                 label=prediction.entity_class,
                 start_char=prediction.start_char, end_char=prediction.end_char,
                 confidence_score=prediction.entity_confidence_score,
@@ -130,9 +131,11 @@ def _add_missing_entities(db: Session, documents: list[Document], chunks: list[C
 
     for entity, prediction in repairs:
         entity.start_char, entity.end_char = prediction.start_char, prediction.end_char
+        entity.normalized_text = prediction.entity_normalized_text
     for stored, prediction in additions:
         db.add(Entity(
             chunk_id=stored.id, text=prediction.entity_text,
+            normalized_text=prediction.entity_normalized_text,
             label=prediction.entity_class,
             start_char=prediction.start_char, end_char=prediction.end_char,
             confidence_score=prediction.entity_confidence_score,
@@ -190,7 +193,8 @@ def get_document(
                 note=review.note, created_at=review.created_at,
             ) if review is not None else None
             entities_out.append(EntityOut(
-                id=entity.id, text=entity.text, label=entity.label,
+                id=entity.id, text=entity.text,
+                normalized_text=entity.normalized_text or entity.text, label=entity.label,
                 start_char=entity.start_char, end_char=entity.end_char,
                 confidence_score=entity.confidence_score, source=entity.source,
                 current_review=review_out,

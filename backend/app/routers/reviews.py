@@ -9,6 +9,7 @@ from app.models.user import User
 from app.schemas.review import ReviewCreate, ReviewOut
 from app.auth.dependencies import require_project_role
 from app.services.locking import get_active_lock, lock_manager
+from app.services.reviews import normalized_key
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["reviews"])
 
@@ -78,6 +79,20 @@ async def submit_review(
         note=payload.note,
     )
     db.add(review)
+    # The annotation unit is the normalized entity: the verdict covers every
+    # mention in this document that shares its class and normalized text.
+    key = normalized_key(entity)
+    siblings = (
+        db.query(Entity)
+        .join(Chunk, Entity.chunk_id == Chunk.id)
+        .filter(Chunk.document_id == chunk.document_id, Entity.label == entity.label,
+                Entity.source == EntitySource.MODEL, Entity.id != entity.id)
+        .all()
+    )
+    for sibling in siblings:
+        if normalized_key(sibling) == key:
+            db.add(Review(entity_id=sibling.id, reviewer_id=membership.user_id,
+                          verdict=payload.verdict, note=payload.note))
     db.commit()
     db.refresh(review)
     await lock_manager.broadcast(project_id, {"type": "review", "document_id": str(chunk.document_id)})

@@ -55,6 +55,8 @@ class Entity(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     chunk_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("chunks.id"), nullable=False)
     text: Mapped[str] = mapped_column(String(500), nullable=False)
+    # entity_normalized_text from the upload; falls back to `text` when absent.
+    normalized_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     label: Mapped[str] = mapped_column(String(255), nullable=False)
     # Character offsets into the parent chunk's text.
     start_char: Mapped[int | None] = mapped_column(Integer, nullable=True)
