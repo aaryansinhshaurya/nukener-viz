@@ -719,22 +719,53 @@ function updateStats() {
 }
 
 function buildDocList() {
+  const list = _qs("docList");
+  const scrollTop = list.scrollTop;
+  const focusedDoc = list.contains(document.activeElement) ? document.activeElement.dataset.doc : null;
   const entries = [...S.documents].sort((a,b) => a.doc_id_external.localeCompare(b.doc_id_external, undefined, {numeric:true}));
   _qs("docCountBadge").textContent = entries.length;
-  _qs("docList").innerHTML = entries.map(d => {
+  list.innerHTML = entries.map(d => {
     const lock = S.locks[d.doc_id_external];
-    const lockedByOther = lock && lock.locked_by !== S.meId;
-    const glyph = lock ? (lockedByOther ? `<span class="lock-glyph" title="Locked by ${escA(lock.locked_by_name)}">🔒</span>` : `<span class="lock-glyph" title="Locked by you">🔓</span>`) : "";
-    return `<div class="doc-item ${lockedByOther?'locked-other':''}" data-doc="${escA(d.doc_id_external)}">
-      <div class="doc-pip"></div>
-      <div class="doc-name" title="${escA(d.cleaned_title || d.doc_id_external)}">${esc(d.cleaned_title || d.doc_id_external)}</div>
+    const name = d.cleaned_title || d.doc_id_external;
+    const mine = lock?.locked_by === S.meId;
+    const lockLabel = mine ? "Locked by you" : `Locked by ${lock?.locked_by_name || "another reviewer"}`;
+    const glyph = lock ? `<span class="doc-lock${mine ? " mine" : ""}" title="${escA(lockLabel)}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg>
+      <span class="doc-row-sr">${esc(lockLabel)}</span></span>` : "";
+    return `<button class="doc-item" type="button" data-doc="${escA(d.doc_id_external)}" aria-current="${d.doc_id_external === S.currentDoc}">
+      <span class="doc-pip" aria-hidden="true"></span>
+      <span class="doc-name" title="${escA(name)}">${esc(name)}</span>
       ${glyph}
-    </div>`;
+      <span class="doc-progress">${docProgressMarkup(d)}</span>
+    </button>`;
   }).join("");
-  _qs("docList").onclick = e => {
+  list.scrollTop = scrollTop;
+  if (focusedDoc) list.querySelector(`[data-doc="${CSS.escape(focusedDoc)}"]`)?.focus({preventScroll:true});
+  list.onclick = e => {
     const item = e.target.closest(".doc-item");
     if (item) selectDoc(item.dataset.doc);
   };
+}
+
+function docProgressMarkup(doc) {
+  const { total_model_entities: total, reviewed_model_entities: reviewed } = doc;
+  const fraction = total > 0 && Number.isInteger(reviewed) ? reviewed / total : 0;
+  const known = Number.isInteger(total) && Number.isInteger(reviewed);
+  const complete = known && total > 0 && reviewed === total;
+  const percent = complete ? 100 : Math.min(99, Math.round(fraction * 100));
+  const value = known && total > 0 ? `${percent}%` : "—";
+  const description = !known ? "Review progress unavailable" : total ? `${reviewed} of ${total} reviewed (${value})` : "No entities to review";
+  return `<span class="doc-progress-track${complete ? " complete" : ""}" aria-hidden="true" style="--doc-progress:${fraction * 100}%"></span>
+    <span class="doc-progress-value" aria-hidden="true" title="${description}">${value}</span>
+    <span class="doc-row-sr">${description}</span>`;
+}
+
+function updateDocListProgress(doc, total, reviewed) {
+  if (!doc || (doc.total_model_entities === total && doc.reviewed_model_entities === reviewed)) return;
+  doc.total_model_entities = total;
+  doc.reviewed_model_entities = reviewed;
+  const progress = _qs("docList").querySelector(`[data-doc="${CSS.escape(doc.doc_id_external)}"] .doc-progress`);
+  if (progress) progress.innerHTML = docProgressMarkup(doc);
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -749,7 +780,7 @@ async function selectDoc(docExternal) {
 
   S.currentDoc = docExternal;
   S.docDetail = null;
-  document.querySelectorAll(".doc-item").forEach(el => el.classList.toggle("active", el.dataset.doc === docExternal));
+  document.querySelectorAll(".doc-item").forEach(el => el.setAttribute("aria-current", String(el.dataset.doc === docExternal)));
 
   _qs("mainHeader").style.display = "flex";
   _qs("welcomeState").style.display = "none";
@@ -832,12 +863,16 @@ function updateDocHeader() {
   if (!d) return;
   const mentions = d.chunks.reduce((n,s)=>n+s.entities.filter(e=>e.source==="model").length, 0);
   const unitCount = S.units.size;
-  const reviewedCount = [...S.units.values()].filter(u => u.ents.some(e => e.current_review)).length;
+  const reviewedCount = [...S.units.values()].filter(u => u.ents.some(e => {
+    const verdict = e.current_review?.verdict;
+    return verdict === "TP" || verdict === "FP";
+  })).length;
   _qs("mainDocTitle").textContent = d.cleaned_title || d.doc_id_external;
   _qs("mainDocMeta").innerHTML = `<span class="meta-chip mono">${esc(d.doc_id_external)}</span>${d.source ? `<span class="meta-chip">${esc(d.source)}</span>` : ""}`;
   _qs("mainDocBadge").textContent = `${unitCount} entities · ${mentions} mentions`;
   _qs("progressChip").textContent = `${reviewedCount}/${unitCount} reviewed`;
   _qs("progressFill").style.width = unitCount ? `${(100 * reviewedCount / unitCount).toFixed(1)}%` : "0%";
+  updateDocListProgress(S.documents.find(doc => doc.id === d.id), unitCount, reviewedCount);
 
   const lock = S.locks[S.currentDoc];
   _qs("lockControls").classList.toggle("hidden", !lock);
@@ -917,7 +952,7 @@ function connectLockSocket() {
   clearTimeout(S.wsRetry);
   const url = `${wsUrl()}/projects/${S.pid}/ws?token=${encodeURIComponent(S.accessToken)}`;
   const ws = new WebSocket(url);
-  let reviewRequest = 0;
+  const reviewRequests = new Map();
   S.ws = ws;
   ws.onopen  = () => { _qs("wsDot").className = "conn-dot on"; };
   ws.onclose = async event => {
@@ -930,12 +965,22 @@ function connectLockSocket() {
   ws.onmessage = (evt) => {
     let msg; try { msg = JSON.parse(evt.data); } catch (_) { return; }
     if (msg.type === "review") {
-      if (S.docDetail && msg.document_id === S.docDetail.id) {
-        const request = ++reviewRequest;
-        api(`/projects/${S.pid}/documents/${encodeURIComponent(S.currentDoc)}`).then(detail => {
-          if (request !== reviewRequest || ws !== S.ws || S.docDetail?.id !== detail.id) return;
+      const doc = S.documents.find(entry => entry.id === msg.document_id);
+      if (!doc) return;
+      const request = (reviewRequests.get(doc.id) || 0) + 1;
+      reviewRequests.set(doc.id, request);
+      const latest = () => ws === S.ws && reviewRequests.get(doc.id) === request;
+      const path = `/projects/${S.pid}/documents/${encodeURIComponent(doc.doc_id_external)}`;
+      if (S.docDetail?.id === doc.id) {
+        api(path).then(detail => {
+          if (!latest() || S.docDetail?.id !== detail.id) return;
           S.docDetail = detail; indexDocDetail(true); renderChunks(true); updateDocHeader();
           if (S.tab === "metrics") loadMetrics();
+        }).catch(() => {});
+      } else {
+        api(`${path}/metrics`).then(coverage => {
+          if (!latest() || S.docDetail?.id === doc.id) return;
+          updateDocListProgress(doc, coverage.total_model_entities, coverage.reviewed_model_entities);
         }).catch(() => {});
       }
       return;

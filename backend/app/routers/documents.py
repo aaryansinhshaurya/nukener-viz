@@ -1,6 +1,7 @@
 import uuid
 from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 from app.db import get_db
 from app.models.project import ProjectMember, ProjectRole
@@ -12,6 +13,7 @@ from app.auth.dependencies import require_project_role
 from app.services.ingestion import parse_dataset, align_chunks, validate_chunks, IngestionError
 from app.services.reviews import get_latest_reviews_map
 from app.services.project_activity import touch_project
+from app.services.metrics import get_project_document_coverage
 from app.config import settings
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["documents"])
@@ -158,14 +160,22 @@ def list_documents(
     _membership: ProjectMember = Depends(require_project_role(ANY_ROLE)),
     db: Session = Depends(get_db),
 ):
-    documents = db.query(Document).filter(Document.project_id == project_id).all()
-    return [
-        DocumentSummaryOut(
+    documents = (db.query(Document, func.count(Chunk.id))
+                 .outerjoin(Chunk, Chunk.document_id == Document.id)
+                 .filter(Document.project_id == project_id).group_by(Document.id)
+                 .order_by(Document.created_at, Document.id).all())
+    coverage = get_project_document_coverage(db, project_id)
+    summaries = []
+    for d, chunk_count in documents:
+        counts = coverage.get(d.id, {})
+        summaries.append(DocumentSummaryOut(
             id=d.id, doc_id_external=d.doc_id_external,
-            chunk_count=db.query(Chunk).filter(Chunk.document_id == d.id).count(),
+            chunk_count=chunk_count,
+            total_model_entities=counts.get("total_model_entities", 0),
+            reviewed_model_entities=counts.get("reviewed_model_entities", 0),
             source=d.source, cleaned_title=d.cleaned_title,
-        ) for d in documents
-    ]
+        ))
+    return summaries
 
 
 @router.get("/documents/{doc_id_external}", response_model=DocumentDetailOut)

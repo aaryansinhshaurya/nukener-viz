@@ -86,6 +86,8 @@ class DocumentSummaryOut(BaseModel):
     id: uuid.UUID
     doc_id_external: str
     chunk_count: int
+    total_model_entities: int
+    reviewed_model_entities: int
     source: str | None = None
     cleaned_title: str | None = None
 

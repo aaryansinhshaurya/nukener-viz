@@ -37,7 +37,7 @@ class _Unit:
     review: Optional[object]
 
 
-def _to_units(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> list[_Unit]:
+def _to_units(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> dict[tuple[uuid.UUID, str, str], _Unit]:
     """Merge mentions sharing (document, class, normalized text); latest review wins."""
     units: dict[tuple, _Unit] = {}
     for entity, document_id in rows:
@@ -48,10 +48,10 @@ def _to_units(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> lis
         if review is not None and (unit.review is None
                                    or (review.created_at, review.id) > (unit.review.created_at, unit.review.id)):
             unit.review = review
-    return list(units.values())
+    return units
 
 
-def _compute_counts(entities: list[_Unit], latest_reviews: dict = None) -> dict:
+def _compute_counts(entities: list[_Unit]) -> dict:
     """Return precision and coverage counts for one collection of normalized entities."""
     tp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.TP)
     fp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.FP)
@@ -71,9 +71,8 @@ def _compute_counts(entities: list[_Unit], latest_reviews: dict = None) -> dict:
     }
 
 
-def _compute_metrics_for_entities(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> MetricsResult:
+def _compute_metrics_for_units(model_entities: list[_Unit]) -> MetricsResult:
     """Compute overall and per-class metrics on normalized entities."""
-    model_entities = _to_units(rows, latest_reviews)
     entities_by_label = defaultdict(list)
     for entity in model_entities:
         entities_by_label[entity.label].append(entity)
@@ -99,16 +98,27 @@ def get_document_metrics(db: Session, document_id: uuid.UUID) -> MetricsResult:
         .all()
     )
     latest_reviews = get_latest_reviews_map(db, [e.id for e, _ in rows])
-    return _compute_metrics_for_entities(rows, latest_reviews)
+    return _compute_metrics_for_units(list(_to_units(rows, latest_reviews).values()))
 
 
-def get_project_metrics(db: Session, project_id: uuid.UUID) -> MetricsResult:
+def _project_units(db: Session, project_id: uuid.UUID) -> dict[tuple[uuid.UUID, str, str], _Unit]:
     rows = (
         db.query(Entity, Chunk.document_id)
         .join(Chunk, Entity.chunk_id == Chunk.id)
         .join(Document, Chunk.document_id == Document.id)
-        .filter(Document.project_id == project_id)
+        .filter(Document.project_id == project_id, Entity.source == EntitySource.MODEL)
         .all()
     )
     latest_reviews = get_latest_reviews_map(db, [e.id for e, _ in rows])
-    return _compute_metrics_for_entities(rows, latest_reviews)
+    return _to_units(rows, latest_reviews)
+
+
+def get_project_document_coverage(db: Session, project_id: uuid.UUID) -> dict[uuid.UUID, dict]:
+    by_document = defaultdict(list)
+    for (document_id, _, _), unit in _project_units(db, project_id).items():
+        by_document[document_id].append(unit)
+    return {document_id: _compute_counts(units) for document_id, units in by_document.items()}
+
+
+def get_project_metrics(db: Session, project_id: uuid.UUID) -> MetricsResult:
+    return _compute_metrics_for_units(list(_project_units(db, project_id).values()))
