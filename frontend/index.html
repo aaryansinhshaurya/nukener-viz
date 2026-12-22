@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=entity-review-spacing">
+<link rel="stylesheet" href="style.css?v=compact-header">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -186,11 +186,13 @@
       </div>
 
       <div class="panel glass-sm collapsible open" id="legendCard" style="display:none">
-        <div class="panel-header" role="button" tabindex="0" aria-expanded="true" onclick="togglePanel('legendCard')" onkeydown="panelKey(event,'legendCard')">
-          <span class="chev" aria-hidden="true">›</span><span class="panel-title">Entity Types</span>
-          <div class="btn-group">
-            <button class="btn-tiny" onclick="event.stopPropagation(); selectAllLabels()">All</button>
-            <button class="btn-tiny" onclick="event.stopPropagation(); deselectAllLabels()">None</button>
+        <div class="panel-header legend-header">
+          <button class="legend-toggle" type="button" aria-expanded="true" aria-controls="legendItems" onclick="togglePanel('legendCard')">
+            <span class="chev" aria-hidden="true">›</span><span>Entity Types</span>
+          </button>
+          <div class="btn-group" role="group" aria-label="Entity type visibility">
+            <button class="toolbar-btn" id="showAllEntityTypes" type="button" aria-pressed="false" onclick="selectAllLabels()">All</button>
+            <button class="toolbar-btn" id="hideAllEntityTypes" type="button" aria-pressed="false" onclick="deselectAllLabels()">None</button>
           </div>
         </div>
         <div class="panel-body"><div class="legend-list" id="legendItems"></div></div>
@@ -206,9 +208,9 @@
               <div class="mh-meta" id="mainDocMeta"></div>
               <h2 class="main-doc-title" id="mainDocTitle">—</h2>
             </div>
-            <div class="mh-lock">
-              <span class="lock-chip" id="lockChip" style="display:none"></span>
-              <button class="btn-tiny" id="unlockBtn" style="display:none" onclick="manualUnlockClick()"></button>
+            <div class="mh-lock hidden" id="lockControls">
+              <span class="lock-chip" id="lockChip"></span>
+              <button class="toolbar-btn lock-action" type="button" id="unlockBtn" onclick="manualUnlockClick()"></button>
             </div>
           </div>
           <div class="mh-bottom">
@@ -272,6 +274,6 @@
   </div>
 </div>
 
-<script src="app.js?v=entity-review"></script>
+<script src="app.js?v=review-controls"></script>
 </body>
 </html>

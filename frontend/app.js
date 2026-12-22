@@ -63,7 +63,7 @@ function toggleSidebar() { setSidebar(_qs("bodyRow").classList.contains("sidebar
 function togglePanel(id) {
   const panel = _qs(id);
   const open = panel.classList.toggle("open");
-  panel.querySelector(".panel-header").setAttribute("aria-expanded", String(open));
+  panel.querySelector("[aria-expanded]").setAttribute("aria-expanded", String(open));
 }
 function panelKey(ev, id) {
   if (ev.target !== ev.currentTarget || (ev.key !== "Enter" && ev.key !== " ")) return;
@@ -782,24 +782,17 @@ function updateDocHeader() {
   _qs("progressFill").style.width = unitCount ? `${(100 * reviewedCount / unitCount).toFixed(1)}%` : "0%";
 
   const lock = S.locks[S.currentDoc];
+  _qs("lockControls").classList.toggle("hidden", !lock);
+  if (!lock) return;
+
+  const mine = lock.locked_by === S.meId;
   const chip = _qs("lockChip");
+  chip.textContent = mine ? "Locked by you" : `Locked by ${lock.locked_by_name}`;
+  chip.classList.toggle("mine", mine);
   const unlockBtn = _qs("unlockBtn");
-  if (lock) {
-    chip.style.display = "inline-block";
-    if (lock.locked_by === S.meId) {
-      chip.textContent = "🔓 Locked by you"; chip.className = "lock-chip mine";
-      unlockBtn.style.display = "inline-flex"; unlockBtn.className = "btn-tiny"; unlockBtn.textContent = "Unlock";
-    } else if (S.myRole === "owner") {
-      chip.textContent = `🔒 Locked by ${lock.locked_by_name}`; chip.className = "lock-chip other";
-      unlockBtn.style.display = "inline-flex"; unlockBtn.className = "btn-tiny danger"; unlockBtn.textContent = "Force unlock";
-    } else {
-      chip.textContent = `🔒 Locked by ${lock.locked_by_name}`; chip.className = "lock-chip other";
-      unlockBtn.style.display = "none";
-    }
-  } else {
-    chip.style.display = "none";
-    unlockBtn.style.display = "none";
-  }
+  unlockBtn.classList.toggle("hidden", !mine && S.myRole !== "owner");
+  unlockBtn.classList.toggle("danger", !mine);
+  unlockBtn.textContent = mine ? "Unlock" : "Force unlock";
 }
 
 function indexDocDetail(keepFilters = false) {
@@ -1070,6 +1063,9 @@ function applyVisibility() {
   });
   document.querySelectorAll(".unlocated-row").forEach(el => { el.classList.toggle("entity-hidden", !S.activeLabels.has(el.dataset.type)); });
   document.querySelectorAll(".legend-tag").forEach(el => { el.classList.toggle("inactive", !S.activeLabels.has(el.dataset.type)); });
+  const visibleCount = [...S.labels].filter(label => S.activeLabels.has(label)).length;
+  _qs("showAllEntityTypes").setAttribute("aria-pressed", String(visibleCount > 0 && visibleCount === S.labels.size));
+  _qs("hideAllEntityTypes").setAttribute("aria-pressed", String(visibleCount === 0));
   if (!S.activeLabels.has(S.entityIndex.get(S.openEntityId)?.label)) closeEntityReview();
 }
 
