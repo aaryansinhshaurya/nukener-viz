@@ -11,6 +11,7 @@ from app.schemas.review import ReviewOut
 from app.auth.dependencies import require_project_role
 from app.services.ingestion import parse_dataset, align_chunks, validate_chunks, IngestionError
 from app.services.reviews import get_latest_reviews_map
+from app.services.project_activity import touch_project
 from app.config import settings
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["documents"])
@@ -42,7 +43,11 @@ def upload_dataset(
         .all()
     )
     if existing_documents:
-        return _add_missing_entities(db, existing_documents, chunks, entities_without_offsets)
+        summary = _add_missing_entities(db, existing_documents, chunks, entities_without_offsets)
+        if summary.entities_created or summary.entities_relocated:
+            touch_project(db, project_id)
+        db.commit()
+        return summary
 
     doc_map: dict[str, Document] = {}
     entities_created = 0
@@ -73,6 +78,7 @@ def upload_dataset(
                 confidence_score=prediction.entity_confidence_score,
             ))
             entities_created += 1
+    touch_project(db, project_id)
     db.commit()
     return UploadSummary(
         documents_created=len(doc_map), chunks_created=len(chunks),
@@ -140,7 +146,6 @@ def _add_missing_entities(db: Session, documents: list[Document], chunks: list[C
             start_char=prediction.start_char, end_char=prediction.end_char,
             confidence_score=prediction.entity_confidence_score,
         ))
-    db.commit()
     return UploadSummary(
         documents_created=0, chunks_created=0, entities_created=len(additions),
         entities_relocated=len(repairs), entities_without_offsets=entities_without_offsets,

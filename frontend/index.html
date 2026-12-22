@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=compact-header">
+<link rel="stylesheet" href="style.css?v=project-dashboard">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -91,8 +91,30 @@
 
 <section class="dashboard hidden" id="dashboardPage">
   <header class="dashboard-header"><div><div class="eyebrow brand-eyebrow">NFKD NER Review · Your workspace</div><h1 id="dashboardGreeting">Projects</h1></div><div class="dashboard-actions"><button class="btn btn-ghost theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch color theme"></button><button class="btn btn-primary" onclick="showModal()">+ New project</button><button class="btn btn-ghost" onclick="logout()">Log out</button></div></header>
-  <div class="dashboard-content"><div id="pendingInviteBanner" class="invite-preview hidden" role="status" aria-live="polite"></div><h2>Active projects</h2><div class="dashboard-grid" id="dashboardProjects"></div><input type="file" id="dashboardUploadInput" accept=".csv,.json,.jsonl" class="hidden" aria-label="Upload project dataset"><h2>Recently deleted</h2><div id="dashboardTrash" class="dashboard-trash"></div></div>
+  <div class="dashboard-content" id="dashboardContent">
+    <div id="pendingInviteBanner" class="invite-preview hidden" role="status" aria-live="polite"></div>
+    <h2>Starred projects</h2>
+    <div class="dashboard-grid" id="dashboardStarred"></div>
+    <h2>Projects</h2>
+    <div class="dashboard-grid" id="dashboardProjects"></div>
+    <h2>Archived</h2>
+    <div class="dashboard-grid" id="dashboardArchived"></div>
+    <h2>Recently deleted</h2>
+    <div id="dashboardTrash" class="dashboard-trash"></div>
+    <input type="file" id="dashboardUploadInput" accept=".csv,.json,.jsonl" class="hidden" aria-label="Upload project dataset">
+  </div>
 </section>
+
+<dialog class="modal glass archive-dialog" id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveMessage">
+  <form method="dialog">
+    <h2 id="archiveTitle">Archive project?</h2>
+    <p class="modal-desc" id="archiveMessage"></p>
+    <div class="archive-dialog-actions">
+      <button class="btn btn-ghost" type="submit" value="no" autofocus>No</button>
+      <button class="btn btn-primary" type="submit" value="yes">Yes</button>
+    </div>
+  </form>
+</dialog>
 
 <!-- ══ PROJECT PICKER MODAL ══════════════════════════════ -->
 <div class="overlay hidden" id="overlay">
@@ -274,6 +296,6 @@
   </div>
 </div>
 
-<script src="app.js?v=review-controls"></script>
+<script src="app.js?v=project-dashboard"></script>
 </body>
 </html>

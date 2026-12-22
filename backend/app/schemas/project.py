@@ -15,8 +15,19 @@ class ProjectOut(BaseModel):
     name: str
     owner_id: uuid.UUID
     created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None = None
     deleted_at: datetime | None = None
     role: ProjectRole | None = None
+    starred: bool = False
+
+
+class ProjectArchive(BaseModel):
+    archived: bool
+
+
+class ProjectStar(BaseModel):
+    starred: bool
 
 
 class InviteRequest(BaseModel):

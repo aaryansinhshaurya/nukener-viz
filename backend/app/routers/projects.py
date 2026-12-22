@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.user import User
@@ -10,12 +11,14 @@ from app.models.document import Document
 from app.models.locking import DocumentLock
 from app.models.token import ProjectInvitation
 from app.schemas.project import (ProjectCreate, ProjectOut, InviteRequest, MemberOut,
-                                 InvitationOut, InvitationLinkOut, InvitationPreviewOut, InvitationAccept)
+                                 InvitationOut, InvitationLinkOut, InvitationPreviewOut, InvitationAccept,
+                                 ProjectArchive, ProjectStar)
 from app.services.tokens import new_token, token_digest
 from app.config import settings
 from app.auth.dependencies import get_current_user, require_project_role
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
@@ -48,21 +51,19 @@ def list_my_projects(
 ):
     """Only returns projects the current user is an accepted member of —
     this is what makes projects private by default."""
-    memberships = (
-        db.query(ProjectMember)
+    rows = (
+        db.query(Project, ProjectMember)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
         .filter(
             ProjectMember.user_id == current_user.id,
             ProjectMember.status == MemberStatus.ACCEPTED,
+            Project.deleted_at.is_(None),
         )
+        .order_by(Project.updated_at.desc(), Project.created_at.desc(), Project.id)
         .all()
     )
-    project_ids = [m.project_id for m in memberships]
-    if not project_ids:
-        return []
-    projects = db.query(Project).filter(Project.id.in_(project_ids), Project.deleted_at.is_(None)).all()
-    roles = {m.project_id: m.role for m in memberships}
-    return [ProjectOut(id=p.id, name=p.name, owner_id=p.owner_id,
-                       created_at=p.created_at, deleted_at=p.deleted_at, role=roles[p.id]) for p in projects]
+    return [ProjectOut.model_validate(project).model_copy(update={"role": member.role, "starred": member.starred})
+            for project, member in rows]
 
 
 @router.get("/deleted/mine", response_model=list[ProjectOut])
@@ -71,7 +72,35 @@ def list_deleted_projects(current_user: User = Depends(get_current_user), db: Se
     return (db.query(Project).join(ProjectMember, ProjectMember.project_id == Project.id)
             .filter(ProjectMember.user_id == current_user.id, ProjectMember.role == ProjectRole.OWNER,
                     ProjectMember.status == MemberStatus.ACCEPTED,
-                    Project.deleted_at.is_not(None), Project.deleted_at >= recovery_cutoff).all())
+                    Project.deleted_at.is_not(None), Project.deleted_at >= recovery_cutoff)
+            .order_by(Project.deleted_at.desc(), Project.id).all())
+
+
+@router.put("/{project_id}/archive", status_code=status.HTTP_204_NO_CONTENT)
+def set_project_archive(
+    project_id: uuid.UUID,
+    payload: ProjectArchive,
+    _membership: ProjectMember = Depends(require_project_role([ProjectRole.OWNER])),
+    db: Session = Depends(get_db),
+):
+    archived_at = func.coalesce(Project.archived_at, func.now()) if payload.archived else None
+    result = db.execute(update(Project).where(Project.id == project_id, Project.deleted_at.is_(None))
+                        .values(archived_at=archived_at))
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="Project not found")
+    db.commit()
+
+
+@router.put("/{project_id}/star", status_code=status.HTTP_204_NO_CONTENT)
+def set_project_star(
+    project_id: uuid.UUID,
+    payload: ProjectStar,
+    membership: ProjectMember = Depends(require_project_role(ANY_ROLE)),
+    db: Session = Depends(get_db),
+):
+    # Set the requested value even if a concurrent tab changed the loaded membership.
+    db.execute(update(ProjectMember).where(ProjectMember.id == membership.id).values(starred=payload.starred))
+    db.commit()
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
@@ -284,10 +313,10 @@ def delete_project(
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    project.deleted_at = datetime.now(timezone.utc)
     db.query(DocumentLock).filter(DocumentLock.document_id.in_(
         db.query(Document.id).filter(Document.project_id == project_id)
     )).delete(synchronize_session=False)
+    project.deleted_at = datetime.now(timezone.utc)
     db.commit()
 
 

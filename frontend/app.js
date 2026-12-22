@@ -169,15 +169,18 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (e.target.files[0]) handleUpload(e.target.files[0]);
     e.target.value = "";
   });
-  _qs("dashboardProjects").addEventListener("click", e => {
+  _qs("dashboardContent").addEventListener("click", e => {
     const button = e.target.closest("button[data-project-action]");
     if (!button) return;
     const project = S.projects.find(p => p.id === button.dataset.projectId);
     if (!project) return;
-    if (button.dataset.projectAction === "open") openProject(project.id, project.name);
+    const action = button.dataset.projectAction;
+    if (action === "open") openProject(project.id, project.name);
+    if (action === "star") saveProjectPreference(project, button, "star", {starred: !project.starred});
     if (project.role !== "owner") return;
-    if (button.dataset.projectAction === "upload") startDashboardUpload(project.id);
-    if (button.dataset.projectAction === "delete") deleteProject(project.id, project.name);
+    if (action === "upload") startDashboardUpload(project.id);
+    if (action === "delete") deleteProject(project.id, project.name);
+    if (action === "archive") archiveProject(project, button);
   });
   _qs("dashboardUploadInput").addEventListener("change", e => {
     const file = e.target.files[0];
@@ -432,8 +435,10 @@ function logout() {
   localStorage.removeItem("ner_refresh_token");
   S = Object.assign(S, {
     accessToken: null, refreshToken: null, meId: null, meName: "", meEmail: "",
-    pid: null, pname: "", myRole: null, ownerId: null, shareLinks: {}, confirmRevokeId: null,
+    pid: null, pname: "", myRole: null, ownerId: null, projects: [], shareLinks: {}, confirmRevokeId: null,
   });
+  renderDashboardProjects([]);
+  _qs("dashboardTrash").textContent = "";
   resetUI();
   _qs("userPill").style.display = "none";
   hideModal();
@@ -449,11 +454,15 @@ function logout() {
 function showModal() { _qs("overlay").classList.remove("hidden"); }
 function hideModal() { _qs("overlay").classList.add("hidden"); _qs("uploadSection").style.display = "none"; }
 
+let projectListRequest = 0;
 async function loadProjectList() {
+  const request = ++projectListRequest;
+  const userId = S.meId;
   const el = _qs("projectList");
   el.innerHTML = `<div class="empty-state">Loading…</div>`;
   try {
     const list = await api("/projects");
+    if (request !== projectListRequest || S.meId !== userId) return;
     S.projects = list;
     renderDashboardProjects(list);
     if (!list.length) { el.innerHTML = `<div class="empty-state">No projects yet — create one above.</div>`; return; }
@@ -463,7 +472,7 @@ async function loadProjectList() {
       <div class="project-row" onclick="openProject('${p.id}','${escJ(p.name)}')">
         <div>
           <div class="project-name">${esc(p.name)}</div>
-          <div class="project-date">${(p.created_at||"").slice(0,10)}</div>
+          <div class="project-date">${(p.updated_at || p.created_at || "").slice(0,10)}${p.archived_at ? " · Archived" : ""}</div>
         </div>
         <div class="project-actions">
           <span class="project-role">${esc(p.role || (isOwner ? "owner" : "member"))}</span>
@@ -472,21 +481,37 @@ async function loadProjectList() {
       </div>`;
     }).join("");
   } catch (e) {
+    if (request !== projectListRequest || S.meId !== userId) return;
     el.innerHTML = `<div class="empty-state" style="color:#e5484d">⚠️ ${esc(e.message)}</div>`;
+    if (!S.projects.length) _qs("dashboardProjects").textContent = e.message;
   }
 }
 
 function renderDashboardProjects(projects) {
-  const el = _qs("dashboardProjects");
-  if (!projects.length) {
-    el.innerHTML = `<div class="dashboard-card"><h3>Your first project starts here</h3><p>Create a project, then upload your model predictions.</p><button class="btn btn-primary" style="margin-top:18px" onclick="showModal()">Create project</button></div>`;
-    return;
+  const active = projects.filter(p => !p.archived_at);
+  const sections = [
+    ["dashboardStarred", active.filter(p => p.starred), "No starred projects."],
+    ["dashboardProjects", active.filter(p => !p.starred), "No projects in this section."],
+    ["dashboardArchived", projects.filter(p => p.archived_at), "No archived projects."],
+  ];
+  for (const [id, items, empty] of sections) {
+    _qs(id).innerHTML = items.length ? items.map(projectCard).join("") : `<p class="dashboard-empty">${empty}</p>`;
   }
-  el.innerHTML = projects.map(p => `<article class="dashboard-card">
-    <button class="dashboard-card-open" type="button" data-project-action="open" data-project-id="${escA(p.id)}">
-      <span class="project-role">${esc(p.role || "member")}</span><h3>${esc(p.name)}</h3>
-      <p>Created ${(p.created_at || "").slice(0,10)} · Open project →</p>
-    </button>
+}
+
+function projectCard(p) {
+  const modified = p.updated_at || p.created_at;
+  return `<article class="dashboard-card">
+    <div class="dashboard-card-heading">
+      <span class="project-role">${esc(p.role || "member")}</span>
+      ${p.archived_at ? "" : `<button class="project-star" type="button" data-project-action="star" data-project-id="${escA(p.id)}"
+        aria-label="Star ${escA(p.name)}" aria-pressed="${Boolean(p.starred)}" title="${p.starred ? "Unstar project" : "Star project"}">${p.starred ? "★" : "☆"}</button>`}
+    </div>
+    <h3><button class="dashboard-card-open" type="button" data-project-action="open" data-project-id="${escA(p.id)}">${esc(p.name)}</button></h3>
+    <div class="dashboard-card-meta">
+      <p>Modified <time datetime="${escA(modified)}" title="${escA(new Date(modified).toLocaleString())}">${esc(modified.slice(0, 10))}</time></p>
+      ${p.role === "owner" ? `<button class="toolbar-btn" type="button" data-project-action="archive" data-project-id="${escA(p.id)}">${p.archived_at ? "Unarchive" : "Archive"}</button>` : ""}
+    </div>
     ${p.role === "owner" ? `<div class="dashboard-card-actions">
       <button class="btn btn-ghost" type="button" data-project-action="upload" data-project-id="${escA(p.id)}" aria-label="Upload dataset to ${escA(p.name)}">Upload Dataset
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3m0 0L7 8m5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
@@ -495,7 +520,38 @@ function renderDashboardProjects(projects) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>
       </button>
     </div><div class="dashboard-card-status" id="dashboard-upload-status-${escA(p.id)}" role="status" aria-live="polite"></div>` : ""}
-  </article>`).join("");
+  </article>`;
+}
+
+async function archiveProject(project, button) {
+  const archived = !project.archived_at;
+  if (archived) {
+    const dialog = _qs("archiveDialog");
+    _qs("archiveMessage").textContent = `Are you sure you want to archive “${project.name}”? You can unarchive it at any time.`;
+    dialog.returnValue = "no";
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+    if (dialog.returnValue !== "yes") return;
+  }
+  await saveProjectPreference(project, button, "archive", {archived});
+}
+
+async function saveProjectPreference(project, button, action, body) {
+  const userId = S.meId;
+  button.disabled = true;
+  try {
+    await api(`/projects/${project.id}/${action}`, {method: "PUT", body});
+    if (S.meId !== userId) return;
+    await loadProjectList();
+    if (document.activeElement === document.body || document.activeElement === button) {
+      _qs("dashboardContent").querySelector(`[data-project-action="${action}"][data-project-id="${CSS.escape(project.id)}"]`)
+        ?.focus({preventScroll: true});
+    }
+  } catch (e) {
+    alert("Could not update project: " + e.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function startDashboardUpload(projectId) {
@@ -506,10 +562,12 @@ function startDashboardUpload(projectId) {
 
 async function loadTrash() {
   const el = _qs("dashboardTrash");
+  const userId = S.meId;
   try {
     const items = await api("/projects/deleted/mine");
+    if (userId !== S.meId) return;
     el.innerHTML = items.length ? items.map(p => `<div class="trash-row"><span>${esc(p.name)} <small>· recoverable for 30 days</small></span><button class="btn btn-ghost" onclick="restoreProject('${p.id}')">Restore</button></div>`).join("") : `<div class="empty-state">No deleted projects.</div>`;
-  } catch (e) { el.textContent = e.message; }
+  } catch (e) { if (userId === S.meId) el.textContent = e.message; }
 }
 
 async function restoreProject(projectId) {

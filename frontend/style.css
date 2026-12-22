@@ -221,18 +221,31 @@ code { font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; }
 .dashboard { background: var(--page); }
 .dashboard-header { padding-top: 42px; padding-bottom: 18px; flex-wrap: wrap; }
 .dashboard-header h1 { margin: 8px 0 0; font-size: 36px; letter-spacing: -.04em; }
-.dashboard-content { max-width: 1180px; margin: auto; padding: 12px 32px 80px; }
+.dashboard-content { max-width: 1240px; margin-left: max(0px, calc((100% - 1180px) / 2)); padding: 12px 32px 80px; }
 .dashboard-content h2 { font-size: 14px; letter-spacing: -.01em; margin: 28px 0 14px; }
-.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+.dashboard-empty { grid-column: 1 / -1; color: var(--t2); font-size: 13px; margin: 0; }
 .dashboard-card { text-align: left; border: 1px solid var(--line); background: var(--surface); color: var(--t1); border-radius: 17px; padding: 20px; box-shadow: var(--shadow-1); min-height: 150px; }
 .dashboard-card:hover { border-color: #8bbefa; transform: translateY(-2px); }
-.dashboard-card-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.dashboard-card-open:focus-visible, .dashboard-card-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.dashboard-card-heading, .dashboard-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dashboard-card-meta { flex-wrap: wrap; min-height: 30px; }
+.dashboard-card-open { display: block; width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; text-align: left; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.dashboard-card-open:hover { text-decoration: underline; text-underline-offset: 4px; }
+.dashboard-card-open:focus-visible, .dashboard-card-actions .btn:focus-visible, .project-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.project-star {
+  display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--t2);
+  font: inherit; font-size: 21px; line-height: 1; cursor: pointer;
+}
+.project-star:hover, .project-star[aria-pressed="true"] {
+  background: var(--lock-other-fill); border-color: var(--lock-other-edge); color: var(--lock-other-ink);
+}
+.project-star:disabled, .dashboard-card-meta button:disabled { opacity: .55; cursor: wait; }
 .dashboard-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
 .dashboard-card-actions .btn { flex: 1 1 140px; justify-content: space-between; padding: 9px 12px; white-space: nowrap; }
 .dashboard-card-actions svg { width: 18px; height: 18px; flex: none; }
 .dashboard-card-status { margin-top: 10px; font-size: 12px; overflow-wrap: anywhere; }
-.dashboard-card h3 { font-size: 18px; margin: 10px 0 8px; }
+.dashboard-card h3 { font-size: 18px; margin: 6px 0; }
 .dashboard-card p { color: var(--t2); margin: 0; font-size: 12px; }
 .dashboard-card .project-role { display: inline-block; }
 .dashboard-trash { color: var(--t2); }
@@ -260,6 +273,11 @@ code { font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; }
 .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .modal-logo { font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
 .modal-desc { color: var(--t2); font-size: 13px; margin: 6px 0 14px; line-height: 1.5; }
+.archive-dialog { width: min(420px, calc(100% - 40px)); color: var(--t1); }
+.archive-dialog::backdrop { background: rgba(20,24,34,.45); }
+.archive-dialog h2 { margin: 0; font-size: 20px; }
+.archive-dialog .modal-desc { overflow-wrap: anywhere; }
+.archive-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .status-line { font-size: 12.5px; min-height: 18px; color: var(--t2); margin-bottom: 4px; }
 
 .divider-row { display: flex; align-items: center; gap: 10px; margin: 20px 0 12px; }

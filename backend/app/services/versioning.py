@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.document import Document, Chunk, Entity, EntitySource
 from app.models.review import Review, ReviewVerdict
 from app.models.version import ProjectVersion
+from app.services.project_activity import touch_project
 
 
 def _serialize_project(db: Session, project_id: uuid.UUID) -> dict:
@@ -77,6 +78,7 @@ def create_version(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, label
         snapshot=snapshot,
     )
     db.add(version)
+    touch_project(db, project_id)
     db.commit()
     db.refresh(version)
     return version
@@ -206,5 +208,6 @@ def revert_to_version(db: Session, project_id: uuid.UUID, version: ProjectVersio
                     db.add(review)
                     counts.reviews += 1
 
+    touch_project(db, project_id)
     db.commit()
     return counts

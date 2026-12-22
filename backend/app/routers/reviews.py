@@ -10,6 +10,7 @@ from app.schemas.review import ReviewCreate, ReviewOut
 from app.auth.dependencies import require_project_role
 from app.services.locking import get_active_lock, lock_manager
 from app.services.reviews import normalized_key
+from app.services.project_activity import touch_project
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["reviews"])
 
@@ -91,6 +92,7 @@ async def submit_review(
         if normalized_key(sibling) == key:
             db.add(Review(entity_id=sibling.id, reviewer_id=membership.user_id,
                           verdict=payload.verdict, note=payload.note))
+    touch_project(db, project_id)
     db.commit()
     db.refresh(review)
     await lock_manager.broadcast(project_id, {"type": "review", "document_id": str(chunk.document_id)})
