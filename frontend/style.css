@@ -250,13 +250,8 @@ code { font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; }
 .dashboard-card .project-role { display: inline-block; }
 .dashboard-trash { color: var(--t2); }
 .trash-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
-.source-note { font-size: 11px; color: var(--t3); font-weight: 500; }
 .invitation-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .invitation-row small { color: var(--t3); }
-.version-preview { border: 1px solid var(--line); background: var(--soft-surface); border-radius: 12px; padding: 16px; margin-top: 14px; }
-.version-change { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
-.snapshot-entities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.snapshot-entity { padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--field-surface); font-size: 11px; }
 
 /* ── Overlay / Modal ───────────────────────────────────────── */
 .overlay {

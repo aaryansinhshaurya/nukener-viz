@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=change-dataset">
+<link rel="stylesheet" href="style.css?v=version-list">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -124,6 +124,17 @@
     <div class="dashboard-dialog-actions">
       <button class="btn btn-ghost" type="submit" value="no" autofocus>No</button>
       <button class="btn btn-primary" type="submit" value="yes">Yes</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal glass dashboard-dialog" id="revertDialog" aria-labelledby="revertTitle" aria-describedby="revertMessage">
+  <form method="dialog">
+    <h2 id="revertTitle">Revert version?</h2>
+    <p class="modal-desc" id="revertMessage"></p>
+    <div class="dashboard-dialog-actions">
+      <button class="btn btn-ghost" type="submit" value="no" autofocus>No</button>
+      <button class="btn btn-danger" type="submit" value="yes">Yes</button>
     </div>
   </form>
 </dialog>
@@ -276,6 +287,6 @@
   </div>
 </div>
 
-<script src="app.js?v=highlight-upload"></script>
+<script src="app.js?v=version-list"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@ Roles belong to projects, not accounts. Creating a project makes the creator an 
 
 ## Versions and deletion
 
-Saved versions can be inspected document by document. Comparisons show changed TP/FP verdicts, added predictions, and removed predictions. Revert requires a fresh comparison with the current state and an owner. The API saves a backup snapshot before reverting. Active document locks block a revert.
+Owners can choose **Revert** next to a saved version and confirm the change. The API checks that the project is still in the state the owner confirmed and saves a backup before reverting. Active document locks block a revert. Snapshot inspection and comparison are available through the API.
 
 Owner deletion moves a project to Recently deleted. Owners may restore it for 30 days. Schedule `python -m app.maintenance` once daily on the backend host to permanently purge projects whose recovery window has expired. The maintenance command also removes old password reset records.
 

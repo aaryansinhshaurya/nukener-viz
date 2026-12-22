@@ -642,7 +642,7 @@ async function openProject(pid, name = "") {
   Object.assign(S, {
     documents: [], currentDoc: null, docDetail: null,
     entityIndex: new Map(), entityCounts: {}, labels: new Set(), activeLabels: new Set(),
-    units: new Map(), locks: {}, versionPreview: null,
+    units: new Map(), locks: {},
   });
 
   _qs("newProjectDialog").close();
@@ -679,6 +679,7 @@ async function openProject(pid, name = "") {
   if (S.documents.length) selectDoc(S.documents[0].doc_id_external);
   else {
     _qs("mainHeader").style.display = "none";
+    showTab("annotate");
     _qs("chunkPane").innerHTML = `<div class="empty-state empty-project">
       <h2>No dataset yet</h2>
       ${S.myRole === "owner" ? `<p>Choose a CSV, JSON, or JSONL file from the project card on the Dashboard.</p>
@@ -1383,7 +1384,6 @@ function renderVersions(versions) {
     <input class="field" id="versionLabel" placeholder="Version label (optional)" style="flex:1">
     <button class="btn btn-primary" onclick="saveVersion()">💾 Save version</button>
   </div>` : "";
-  const choices = `<label class="field-label">Compare against</label><select class="field" id="compareAgainst"><option value="current">Current project</option>${versions.map(v => `<option value="${v.id}">${esc(v.label)}</option>`).join("")}</select>`;
   const rows = versions.length ? versions.map(v => `
     <div class="version-row">
       <div class="version-dot"></div>
@@ -1391,53 +1391,11 @@ function renderVersions(versions) {
         <div class="version-label">${esc(v.label)}</div>
         <div class="version-meta">by ${esc(v.created_by_name)} · ${new Date(v.created_at).toLocaleString()}</div>
       </div>
-      <div class="version-actions"><button class="btn btn-ghost" onclick="inspectVersion('${v.id}')">Inspect snapshot</button><button class="btn btn-ghost" onclick="compareVersion('${v.id}','${escJ(v.label)}')">Compare</button></div>
+      ${S.myRole === "owner" ? `<div class="version-actions"><button class="btn btn-danger" type="button" onclick="revertVersion('${escJ(v.id)}','${escJ(v.label)}',this)">Revert</button></div>` : ""}
     </div>`).join("") : `<div class="empty-state">No saved versions yet.</div>`;
-  _qs("versionsPanel").innerHTML = `${toolbar}${choices}<div class="version-list">${rows}</div><div id="versionInspection"></div><div id="versionPreview"></div>`;
+  _qs("versionsPanel").innerHTML = `${toolbar}<div class="version-list">${rows}</div>`;
 }
 
-async function inspectVersion(versionId) {
-  const panel = _qs("versionInspection");
-  panel.innerHTML = `<div class="empty-state">Loading saved snapshot…</div>`;
-  try {
-    const data = await api(`/projects/${S.pid}/versions/${versionId}`);
-    S.inspectedSnapshot = data.snapshot;
-    const docs = data.snapshot.documents || [];
-    const chunkCount = docs.reduce((total, doc) => total + (doc.chunks || doc.sentences || []).length, 0);
-    const entityCount = docs.reduce((total, doc) => total + (doc.chunks || doc.sentences || []).reduce((n, chunk) => n + chunk.entities.length, 0), 0);
-    panel.innerHTML = `<div class="version-preview"><h4>${esc(data.version.label)}</h4>
-      <p>Saved by ${esc(data.version.created_by_name)} on ${new Date(data.version.created_at).toLocaleString()} · ${docs.length} documents · ${chunkCount} chunks · ${entityCount} entities</p>
-      ${docs.length ? `<label class="field-label" for="snapshotDocument">Document</label><select class="field" id="snapshotDocument" onchange="showVersionDocument(Number(this.value))">${docs.map((doc, index) => `<option value="${index}">${esc(doc.doc_id_external)}</option>`).join("")}</select><div id="snapshotDocumentDetail"></div>` : `<p>This snapshot has no documents.</p>`}
-    </div>`;
-    if (docs.length) showVersionDocument(0);
-  } catch (e) { panel.textContent = "Could not inspect version: " + e.message; }
-}
-
-function showVersionDocument(index) {
-  const doc = S.inspectedSnapshot?.documents?.[index];
-  const panel = _qs("snapshotDocumentDetail");
-  if (!doc || !panel) return;
-  panel.innerHTML = `${doc.source ? `<p class="source-note">Source: ${esc(doc.source)}</p>` : ""}` +
-    (doc.chunks || doc.sentences || []).map(chunk => `<div class="sent-card"><div class="sent-meta">${esc(chunk.chunk_id_external || chunk.sentence_id_external)}</div><div class="sent-text">${esc(chunk.text)}</div>
-      <div class="snapshot-entities">${chunk.entities.map(entity => {
-        const reviews = entity.reviews || [];
-        const latest = reviews.length ? [...reviews].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).at(-1) : null;
-        return `<span class="snapshot-entity">${esc(entity.text)}${entity.normalized_text && entity.normalized_text !== entity.text ? ` → ${esc(entity.normalized_text)}` : ""} · ${esc(entity.label)} · ${esc(latest?.verdict || "unreviewed")}</span>`;
-      }).join("") || `<span class="metric-sub">No predictions</span>`}</div></div>`).join("");
-}
-
-async function compareVersion(versionId, label) {
-  const against = _qs("compareAgainst").value;
-  const panel = _qs("versionPreview");
-  panel.innerHTML = `<div class="empty-state">Comparing versions…</div>`;
-  try {
-    const diff = await api(`/projects/${S.pid}/versions/${versionId}/compare?against=${encodeURIComponent(against)}`);
-    S.versionPreview = {versionId, label, hash:diff.current_hash, against};
-    const details = diff.changes.slice(0, 150).map(c => `<div class="version-change"><span>${esc(c.document_id)} · ${esc(c.text)} <small>(${esc(c.label)})</small></span><strong>${esc(c.before || "unreviewed")} → ${esc(c.after || "unreviewed")}</strong></div>`).join("");
-    const revert = S.myRole === "owner" && against === "current" ? `<button class="btn btn-danger" onclick="revertVersion('${versionId}','${escJ(label)}')">Revert to this version</button>` : "";
-    panel.innerHTML = `<div class="version-preview"><h4>${esc(label)} compared with ${against === "current" ? "current project" : "another version"}</h4><p>${diff.changed} changed · ${diff.added} added · ${diff.removed} removed predictions</p>${details || "No entity changes."}${diff.changes.length > 150 ? `<p>Showing first 150 changes.</p>` : ""}<div style="margin-top:16px">${revert}</div></div>`;
-  } catch (e) { panel.textContent = "Could not compare versions: " + e.message; }
-}
 async function saveVersion() {
   const label = _qs("versionLabel").value.trim() || null;
   try {
@@ -1445,14 +1403,29 @@ async function saveVersion() {
     loadVersions();
   } catch (e) { alert("Could not save version: " + e.message); }
 }
-async function revertVersion(versionId, label) {
-  if (!S.versionPreview || S.versionPreview.versionId !== versionId || S.versionPreview.against !== "current") return;
-  if (!confirm(`Revert the project to "${label}"? This replaces all current documents, entities, and review verdicts.`)) return;
+async function revertVersion(versionId, label, button) {
+  const projectId = S.pid;
+  const dialog = _qs("revertDialog");
+  if (!projectId || S.myRole !== "owner" || button.disabled || dialog.open) return;
+  const path = `/projects/${projectId}/versions/${encodeURIComponent(versionId)}`;
+  button.disabled = true;
   try {
-    const result = await api(`/projects/${S.pid}/versions/${versionId}/revert`, { method: "POST", body:{expected_current_hash:S.versionPreview.hash} });
+    const { current_hash } = await api(`${path}/compare?against=current`);
+    if (S.pid !== projectId || S.tab !== "versions" || dialog.open) return;
+    _qs("revertMessage").textContent = `Revert the project to “${label}”? This replaces the current documents, entities, and reviews.`;
+    dialog.returnValue = "no";
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+    if (dialog.returnValue !== "yes" || S.pid !== projectId) return;
+    const result = await api(`${path}/revert`, { method: "POST", body:{expected_current_hash:current_hash} });
+    if (S.pid !== projectId) return;
     alert(`Reverted: ${result.documents_restored} documents, ${result.chunks_restored} chunks, ${result.entities_restored} entities, ${result.reviews_restored} reviews restored.`);
-    openProject(S.pid, S.pname);
-  } catch (e) { alert("Could not revert: " + e.message); }
+    openProject(projectId, S.pname);
+  } catch (e) {
+    if (S.pid === projectId) alert("Could not revert: " + e.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /* ── Quick save-version shortcut (top bar, any tab) ──
