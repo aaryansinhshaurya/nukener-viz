@@ -16,15 +16,15 @@ class ReviewVerdict(str, enum.Enum):
 class Review(Base):
     """Append-only. Every review action (including changing your mind on
     an entity) adds a new row rather than overwriting one — this table
-    *is* the audit trail. The "current" verdict for an entity is simply
-    its most recent row here, ordered by created_at."""
+    *is* the audit trail. A null verdict clears the entity's review.
+    The most recent row determines its current state."""
 
     __tablename__ = "reviews"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("entities.id"), nullable=False)
     reviewer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    verdict: Mapped[ReviewVerdict] = mapped_column(Enum(ReviewVerdict), nullable=False)
+    verdict: Mapped[ReviewVerdict | None] = mapped_column(Enum(ReviewVerdict), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

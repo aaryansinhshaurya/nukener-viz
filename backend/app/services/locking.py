@@ -90,8 +90,11 @@ def release_lock(db: Session, document: Document, user: User, is_owner: bool) ->
     db.commit()
 
 
-def get_active_lock(db: Session, document_id: uuid.UUID) -> DocumentLock | None:
-    lock = db.query(DocumentLock).filter(DocumentLock.document_id == document_id).first()
+def get_active_lock(db: Session, document_id: uuid.UUID, *, for_update: bool = False) -> DocumentLock | None:
+    query = db.query(DocumentLock).filter(DocumentLock.document_id == document_id)
+    if for_update:
+        query = query.with_for_update()
+    lock = query.first()
     if lock is not None and _is_expired(lock):
         return None
     return lock

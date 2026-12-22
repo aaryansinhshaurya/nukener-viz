@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261201-doc-only">
+<link rel="stylesheet" href="style.css?v=entity-review">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -113,7 +113,7 @@
         <input type="file" id="uploadFileInput" accept=".csv,.json,.jsonl" style="display:none">
         <div class="upload-icon">📂</div>
         <div class="upload-label">Click to upload or drag &amp; drop</div>
-        <div class="upload-sub">CSV, JSON, or JSONL — document_id, source, cleaned_title, cleaned_content (or chunk_id + chunk_text), entities[entity_text, entity_normalized_text, entity_class, entity_confidence_score]. Every entity is loaded; triplets are ignored. Matches are highlighted on the original text and shown in normalized form beside it.</div>
+        <div class="upload-sub">CSV, JSON, or JSONL — document_id, source, cleaned_title, cleaned_content (or chunk_id + chunk_text), entities[entity_text, entity_normalized_text, entity_class, entity_confidence_score]. Select a highlighted entity in the original text to see its details and review it.</div>
       </label>
       <div id="uploadStatus" class="status-line"></div>
     </div>
@@ -228,28 +228,50 @@
           </div>
         </div>
 
-        <div class="main-body" id="mainBody">
-          <div class="welcome" id="welcomeState">
-            <div class="welcome-glyph">✦</div>
-            <h2>Open a project to begin</h2>
-            <p>Create or open a project using the <strong>⊕ Projects</strong> button above.</p>
-            <div class="format-hint">
-              <div class="hint-block"><strong>CSV columns</strong><br>document_id, source, cleaned_title, cleaned_content, entities<br><code>entities: [{"entity_text":"...","entity_normalized_text":"...","entity_class":"..."}]</code></div>
-              <div class="hint-block">Every entity in the dataset is loaded. Exact matches, including one entity nested inside another, are highlighted. Entries without a text match appear below the chunk.</div>
-              <div class="hint-block"><strong>JSON / JSONL</strong><br>Upload a JSON list of chunk objects or one chunk object per line. Every entity in the entities array is shown.</div>
+        <div class="main-content">
+          <div class="main-body" id="mainBody">
+            <div class="welcome" id="welcomeState">
+              <div class="welcome-glyph">✦</div>
+              <h2>Open a project to begin</h2>
+              <p>Create or open a project using the <strong>⊕ Projects</strong> button above.</p>
+              <div class="format-hint">
+                <div class="hint-block"><strong>CSV columns</strong><br>document_id, source, cleaned_title, cleaned_content, entities<br><code>entities: [{"entity_text":"...","entity_normalized_text":"...","entity_class":"..."}]</code></div>
+                <div class="hint-block">Every entity in the dataset is loaded. Exact matches, including one entity nested inside another, are highlighted. Entries without a text match appear below the chunk.</div>
+                <div class="hint-block"><strong>JSON / JSONL</strong><br>Upload a JSON list of chunk objects or one chunk object per line. Every entity in the entities array is shown.</div>
+              </div>
             </div>
-          </div>
 
-          <div id="chunkPane"></div>
-          <div id="metricsPanel"></div>
-          <div id="teamPanel"></div>
-          <div id="versionsPanel"></div>
+            <div id="chunkPane"></div>
+            <div id="metricsPanel"></div>
+            <div id="teamPanel"></div>
+            <div id="versionsPanel"></div>
+          </div>
+          <aside class="entity-review hidden" id="entityReview" aria-labelledby="entityReviewTitle">
+            <div class="entity-review-header">
+              <h2 id="entityReviewTitle" tabindex="-1">Entity review</h2>
+              <button type="button" class="btn-tiny" onclick="closeEntityReview(true)" aria-label="Close entity review">&times;</button>
+            </div>
+            <dl class="entity-review-details">
+              <div><dt>Original text</dt><dd id="reviewOriginal"></dd></div>
+              <div><dt>Normalized text</dt><dd id="reviewNormalized"></dd></div>
+              <div><dt>Entity class</dt><dd><span class="entity-class-chip" id="reviewClass"></span></dd></div>
+              <div><dt>Confidence score</dt><dd id="reviewConfidence"></dd></div>
+            </dl>
+            <div class="entity-review-decision">
+              <p class="review-status" id="reviewStatus" aria-live="polite"></p>
+              <div class="entity-review-actions">
+                <button type="button" class="review-action verdict-tp" id="reviewTp" onclick="setVerdict('TP')" aria-label="TP, true positive">TP</button>
+                <button type="button" class="review-action verdict-fp" id="reviewFp" onclick="setVerdict('FP')" aria-label="FP, false positive">FP</button>
+                <button type="button" class="review-action" id="reviewUndo" onclick="setVerdict(null)">Undo</button>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
     </main>
   </div>
 </div>
 
-<script src="app.js?v=20261201-doc-only"></script>
+<script src="app.js?v=entity-review"></script>
 </body>
 </html>

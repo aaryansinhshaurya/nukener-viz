@@ -12,10 +12,9 @@ let S = {
   documents: [],            // [{id, doc_id_external, chunk_count}]
   currentDoc: null,         // doc_id_external
   docDetail: null,          // {id, doc_id_external, chunks:[...]}
-  chunkIndex: new Map(), // chunk_id_external -> chunk obj (with entities)
-  entityIndex: new Map(),   // entity id -> {entity, chunkIdExternal}
-  entityCounts: {}, labels: new Set(), activeLabels: new Set(), lStyle: {},
-  openEntityId: null, openSide: "orig", saving: new Set(),
+  entityIndex: new Map(),   // entity id -> entity
+  entityCounts: {}, labels: new Set(), activeLabels: new Set(),
+  openEntityId: null, saving: new Set(),
   units: new Map(),         // normalized-entity key -> {label, ents:[...mentions]}
   locks: {},                // doc_id_external -> {locked_by, locked_by_name}
   ws: null, wsRetry: null,
@@ -24,27 +23,24 @@ let S = {
 };
 
 const ONTOLOGY = {
-  "Private Fusion Company":                            {bg:"rgba(20,184,166,.16)",  bd:"rgba(20,184,166,.75)",  dot:"#0d9488", cls:"org"},
-  "National Laboratory / Research Lab":               {bg:"rgba(6,182,212,.14)",   bd:"rgba(6,182,212,.72)",   dot:"#0891b2", cls:"org"},
-  "Academic Institution":                             {bg:"rgba(8,145,178,.14)",   bd:"rgba(8,145,178,.72)",   dot:"#0369a1", cls:"org"},
-  "Investor / Venture Capital":                       {bg:"rgba(14,165,233,.14)",  bd:"rgba(14,165,233,.72)",  dot:"#0284c7", cls:"org"},
-  "Big Tech / Industry Partner":                      {bg:"rgba(34,211,238,.14)",  bd:"rgba(34,211,238,.70)",  dot:"#06b6d4", cls:"org"},
-  "Government / Policy / Funding / Regulatory Agency":{bg:"rgba(103,232,249,.18)",bd:"rgba(22,189,220,.72)",  dot:"#0e7490", cls:"org"},
-  "International Organization / Consortium":          {bg:"rgba(56,189,248,.14)",  bd:"rgba(56,189,248,.70)",  dot:"#0284c7", cls:"org"},
-  "Other / Unspecified Organization":                 {bg:"rgba(186,230,253,.24)", bd:"rgba(125,211,252,.65)", dot:"#7dd3fc", cls:"org"},
-  "Fusion Device":                                    {bg:"rgba(251,146,60,.15)",  bd:"rgba(251,146,60,.72)",  dot:"#f97316", cls:"device"},
-  "Fusion Technique":                                 {bg:"rgba(167,139,250,.16)", bd:"rgba(167,139,250,.72)", dot:"#7c3aed", cls:"technique"},
-  "Fusion Metric":                                    {bg:"rgba(52,211,153,.15)",  bd:"rgba(52,211,153,.72)",  dot:"#059669", cls:"metric"},
-  "Fusion Materials, Fuels, and Isotopes":            {bg:"rgba(251,113,133,.15)", bd:"rgba(251,113,133,.70)", dot:"#e11d48", cls:"material"},
-  "Investment and Funding":                           {bg:"rgba(99,102,241,.15)",  bd:"rgba(99,102,241,.70)",  dot:"#4338ca", cls:"funding"},
+  "Organization": "organization",
+  "Private Fusion Company": "organization",
+  "National Laboratory / Research Lab": "organization",
+  "Academic Institution": "organization",
+  "Investor / Venture Capital": "organization",
+  "Big Tech / Industry Partner": "organization",
+  "Government / Policy / Funding / Regulatory Agency": "organization",
+  "International Organization / Consortium": "organization",
+  "Other / Unspecified Organization": "organization",
+  "Fusion Device": "device",
+  "Fusion Technique": "technique",
+  "Fusion Metric": "metric",
+  "Fusion Materials, Fuels, and Isotopes": "material",
+  "Investment and Funding": "funding",
+  "Funding": "funding",
 };
-const FALLBACK = [
-  {bg:"rgba(245,158,11,.13)", bd:"rgba(245,158,11,.68)", dot:"#f59e0b"},
-  {bg:"rgba(236,72,153,.12)", bd:"rgba(236,72,153,.62)", dot:"#ec4899"},
-  {bg:"rgba(132,204,22,.12)", bd:"rgba(132,204,22,.62)", dot:"#84cc16"},
-  {bg:"rgba(217,70,239,.11)", bd:"rgba(217,70,239,.58)", dot:"#d946ef"},
-];
-let _fi = 0;
+const normalizeLabel = label => label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const ontologyColors = new Map(Object.entries(ONTOLOGY).map(([label, color]) => [normalizeLabel(label), color]));
 
 const esc  = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const escA = s => esc(s).replace(/"/g,"&quot;");
@@ -191,10 +187,22 @@ window.addEventListener("DOMContentLoaded", async () => {
       handleUpload(file, project.id, project.name, _qs(`dashboard-upload-status-${project.id}`));
     }
   });
-  document.addEventListener("click", e => { if (!e.target.closest(".ent-wrap")) closeMenu(); });
+  _qs("chunkPane").addEventListener("click", e => {
+    const highlight = e.target.closest(".entity:not(.entity-hidden)");
+    if (highlight) openEntityReview(highlight);
+  });
+  _qs("chunkPane").addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (!e.target.matches(".entity:not(.entity-hidden)")) return;
+    e.preventDefault();
+    openEntityReview(e.target);
+  });
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".entity, #entityReview")) closeEntityReview();
+  });
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      closeMenu();
+      closeEntityReview(true);
       if (!_qs("saveVersionOverlay").classList.contains("hidden")) hideSaveVersionModal();
     }
   });
@@ -576,14 +584,15 @@ document.addEventListener("drop", e => {
    Open project
    ══════════════════════════════════════════════════════════ */
 async function openProject(pid, name = "") {
+  closeEntityReview();
   if (S.currentDoc) await unlockDoc(S.currentDoc);
   if (S.ws) { S.ws.close(); S.ws = null; }
   clearTimeout(S.wsRetry);
   S.pid = pid; S.pname = name || S.pname || "Project";
   Object.assign(S, {
-    documents: [], currentDoc: null, docDetail: null, chunkIndex: new Map(),
+    documents: [], currentDoc: null, docDetail: null,
     entityIndex: new Map(), entityCounts: {}, labels: new Set(), activeLabels: new Set(),
-    lStyle: {}, openEntityId: null, units: new Map(), locks: {}, versionPreview: null,
+    units: new Map(), locks: {}, versionPreview: null,
   });
 
   hideModal();
@@ -626,6 +635,7 @@ async function openProject(pid, name = "") {
 }
 
 function resetUI() {
+  closeEntityReview();
   if (S.ws) { S.ws.close(); S.ws = null; }
   S.pid = null; S.pname = ""; S.currentDoc = null; S.tab = "annotate"; S.ownerId = null; S.myRole = null;
   _qs("projectSubtitle").textContent = "No project open";
@@ -674,11 +684,13 @@ function buildDocList() {
    ══════════════════════════════════════════════════════════ */
 async function selectDoc(docExternal) {
   if (docExternal === S.currentDoc) return;
+  closeEntityReview();
 
   // release our own lock on whatever we were editing before switching
   if (S.currentDoc) await unlockDoc(S.currentDoc);
 
-  S.currentDoc = docExternal; S.openEntityId = null;
+  S.currentDoc = docExternal;
+  S.docDetail = null;
   document.querySelectorAll(".doc-item").forEach(el => el.classList.toggle("active", el.dataset.doc === docExternal));
 
   _qs("mainHeader").style.display = "flex";
@@ -718,7 +730,7 @@ async function lockCurrentDoc() {
   } catch (e) {
     // Someone else already holds it — fine, just stay read-only for this doc
   }
-  buildDocList(); updateDocHeader(); renderChunks();
+  buildDocList(); updateDocHeader(); renderEntityReview();
 }
 
 async function unlockDoc(docExternal) {
@@ -744,7 +756,7 @@ async function manualUnlockClick() {
   try {
     await api(`/projects/${S.pid}/documents/${encodeURIComponent(S.currentDoc)}/unlock`, { method: "POST" });
     delete S.locks[S.currentDoc];
-    buildDocList(); updateDocHeader(); renderChunks();
+    buildDocList(); updateDocHeader(); renderEntityReview();
   } catch (e) {
     alert("Could not unlock: " + e.message);
   }
@@ -790,15 +802,14 @@ function updateDocHeader() {
   }
 }
 
-function indexDocDetail() {
-  S.chunkIndex = new Map();
+function indexDocDetail(keepFilters = false) {
+  const previousLabels = S.labels;
   S.entityIndex = new Map();
   S.entityCounts = {}; S.labels = new Set(); S.units = new Map();
   for (const sent of S.docDetail.chunks) {
     recoverNestedHighlights(sent);
-    S.chunkIndex.set(sent.chunk_id_external, sent);
     for (const ent of sent.entities.filter(e => e.source === "model")) {
-      S.entityIndex.set(ent.id, { entity: ent, chunkIdExternal: sent.chunk_id_external });
+      S.entityIndex.set(ent.id, ent);
       const key = unitKey(ent);
       if (!S.units.has(key)) {
         S.units.set(key, { label: ent.label, ents: [] });
@@ -806,7 +817,7 @@ function indexDocDetail() {
       }
       S.units.get(key).ents.push(ent);
       S.labels.add(ent.label);
-      if (!S.activeLabels.has(ent.label)) S.activeLabels.add(ent.label);
+      if (!keepFilters || !previousLabels.has(ent.label)) S.activeLabels.add(ent.label);
     }
   }
 }
@@ -855,6 +866,7 @@ function connectLockSocket() {
   clearTimeout(S.wsRetry);
   const url = `${wsUrl()}/projects/${S.pid}/ws?token=${encodeURIComponent(S.accessToken)}`;
   const ws = new WebSocket(url);
+  let reviewRequest = 0;
   S.ws = ws;
   ws.onopen  = () => { _qs("wsDot").className = "conn-dot on"; };
   ws.onclose = async event => {
@@ -868,9 +880,10 @@ function connectLockSocket() {
     let msg; try { msg = JSON.parse(evt.data); } catch (_) { return; }
     if (msg.type === "review") {
       if (S.docDetail && msg.document_id === S.docDetail.id) {
+        const request = ++reviewRequest;
         api(`/projects/${S.pid}/documents/${encodeURIComponent(S.currentDoc)}`).then(detail => {
-          if (S.currentDoc !== detail.doc_id_external) return;
-          S.docDetail = detail; indexDocDetail(); renderChunks(); updateDocHeader();
+          if (request !== reviewRequest || ws !== S.ws || S.docDetail?.id !== detail.id) return;
+          S.docDetail = detail; indexDocDetail(true); renderChunks(true); updateDocHeader();
           if (S.tab === "metrics") loadMetrics();
         }).catch(() => {});
       }
@@ -882,7 +895,7 @@ function connectLockSocket() {
       delete S.locks[msg.doc_id_external];
     } else return;
     buildDocList();
-    if (msg.doc_id_external === S.currentDoc) { updateDocHeader(); renderChunks(); }
+    if (msg.doc_id_external === S.currentDoc) { updateDocHeader(); renderEntityReview(); }
   };
 }
 
@@ -892,66 +905,52 @@ function connectLockSocket() {
 function renderChunks(preserveScroll = false) {
   const mainBody = _qs("mainBody");
   const scrollTop = mainBody.scrollTop;
-  const editable = canEditCurrentDoc();
-  const extrasList = (items, side) => items.length
+  const extrasList = items => items.length
     ? `<div class="unlocated-list"><div class="unlocated-heading">Entities without an inline highlight</div>
-        ${items.map(ent => `<div class="unlocated-row" data-type="${escA(ent.label)}">${buildEntitySpan(ent, side === "norm" ? normText(ent) : ent.text, null, side)}<span class="unlocated-class">${esc(ent.label)}</span>${ent.confidence_score == null ? "" : `<span class="unlocated-score">Confidence ${esc(ent.confidence_score)}</span>`}</div>`).join("")}</div>`
+        ${items.map(ent => `<div class="unlocated-row" data-type="${escA(ent.label)}">${buildEntitySpan(ent)}<span class="unlocated-class">${esc(ent.label)}</span></div>`).join("")}</div>`
     : "";
   _qs("chunkPane").innerHTML = S.docDetail.chunks.map(sent => {
-    const orig = buildSentHTML(sent, "orig");
-    const norm = buildSentHTML(sent, "norm");
+    const { html, extras } = buildSentHTML(sent);
     return `
     <div class="sent-card">
       ${sent.chunk_id_external !== S.docDetail.doc_id_external ? `<div class="sent-meta">${esc(sent.chunk_id_external)}</div>` : ""}
-      <div class="dual">
-        <section class="dual-col">
-          <header class="dual-head"><span class="dual-title">Original</span><span class="dual-sub">entity_text</span></header>
-          <div class="sent-text" data-sent="${escA(sent.chunk_id_external)}" data-editable="${editable}">${orig.html}</div>
-          ${extrasList(orig.extras, "orig")}
-        </section>
-        <section class="dual-col">
-          <header class="dual-head"><span class="dual-title">Normalized</span><span class="dual-sub">entity_normalized_text</span></header>
-          <div class="sent-text" data-editable="${editable}">${norm.html}</div>
-          ${extrasList(norm.extras, "norm")}
-        </section>
-      </div>
+      <div class="sent-text">${html}</div>
+      ${extrasList(extras)}
     </div>`;
   }).join("");
   mainBody.scrollTop = preserveScroll ? scrollTop : 0;
   applyVisibility();
+  renderEntityReview();
 }
 
-/* Build one pane of a chunk. side "orig" shows entity_text in place;
-   side "norm" swaps every top-level span for its normalized text.
-   `extras` collects entities that have no inline span in this pane. */
-function buildSentHTML(sent, side = "orig") {
+function buildSentHTML(sent) {
   const text = sent.text || "";
   const model = sent.entities.filter(e => e.source === "model");
-  const extras = model.filter(e => e.start_char == null || e.end_char == null);
-  const ents = model
-    .filter(e => Number.isInteger(e.start_char) && Number.isInteger(e.end_char)
-      && 0 <= e.start_char && e.start_char < e.end_char && e.end_char <= text.length)
-    .sort((a,b) => a.start_char-b.start_char || b.end_char-a.end_char);
+  const extras = [], ents = [];
+  for (const ent of model) {
+    const {start_char: start, end_char: end} = ent;
+    const valid = Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start < end && end <= text.length;
+    (valid ? ents : extras).push(ent);
+  }
+  ents.sort((a,b) => a.start_char-b.start_char || b.end_char-a.end_char);
   const roots = [], stack = [];
   for (const ent of ents) {
     while (stack.length && ent.start_char >= stack[stack.length - 1].ent.end_char) stack.pop();
-    if (stack.length && ent.end_char > stack[stack.length - 1].ent.end_char) { extras.push(ent); continue; }  // crossing span
+    const parent = stack.at(-1);
+    if (parent && (ent.end_char > parent.ent.end_char ||
+        (ent.start_char === parent.ent.start_char && ent.end_char === parent.ent.end_char))) {
+      extras.push(ent);
+      continue;
+    }
     const node = {ent, children: []};
-    (stack.length ? stack[stack.length - 1].children : roots).push(node);
+    (parent ? parent.children : roots).push(node);
     stack.push(node);
   }
-  const collect = nodes => nodes.forEach(n => { extras.push(n.ent); collect(n.children); });
   function renderRange(start, end, nodes) {
     let html = "", cursor = start;
     for (const node of nodes) {
       html += esc(text.slice(cursor, node.ent.start_char));
-      if (side === "norm") {
-        collect(node.children);   // nested mentions cannot sit inside a replaced span
-        html += buildEntitySpan(node.ent, normText(node.ent), null, "norm");
-      } else {
-        const nested = renderRange(node.ent.start_char, node.ent.end_char, node.children);
-        html += buildEntitySpan(node.ent, text.slice(node.ent.start_char, node.ent.end_char), nested, "orig");
-      }
+      html += buildEntitySpan(node.ent, renderRange(node.ent.start_char, node.ent.end_char, node.children));
       cursor = node.ent.end_char;
     }
     return html + esc(text.slice(cursor, end));
@@ -959,89 +958,88 @@ function buildSentHTML(sent, side = "orig") {
   return { html: renderRange(0, text.length, roots), extras };
 }
 
-function getStyle(label) {
-  if (!S.lStyle[label]) {
-    const lower = (label||"").toLowerCase();
-    let matched = null;
-    for (const k of Object.keys(ONTOLOGY)) if (k.toLowerCase() === lower) { matched = k; break; }
-    if (!matched) {
-      const norm = lower.replace(/[^a-z0-9 ]/g," ").trim();
-      for (const k of Object.keys(ONTOLOGY)) {
-        const kn = k.toLowerCase().replace(/[^a-z0-9 ]/g," ").trim();
-        if (norm.includes(kn) || kn.includes(norm)) { matched = k; break; }
-      }
-    }
-    const s = matched ? ONTOLOGY[matched] : FALLBACK[_fi++ % FALLBACK.length];
-    S.lStyle[label] = s;
+function ontologyColor(label) {
+  const key = normalizeLabel(label);
+  if (ontologyColors.has(key)) return ontologyColors.get(key);
+  for (const [name, color] of ontologyColors) {
+    if (key && (` ${name} `.includes(` ${key} `) || ` ${key} `.includes(` ${name} `))) return color;
   }
-  return S.lStyle[label];
+  return "funding";
 }
 
-function buildEntitySpan(ent, displayText = ent.text, nestedHTML = null, side = "orig") {
-  const s = getStyle(ent.label);
-  const verdict = ent.current_review ? ent.current_review.verdict.toLowerCase() : "none";
-  const saving = S.saving.has(ent.id);
-  const dis = saving ? "disabled" : "";
-  const editable = canEditCurrentDoc();
-  const isOpen = S.openEntityId === ent.id && S.openSide === side;
-  const eidJs = escJ(ent.id);
-
-  const norm = normText(ent);
-  const mapping = norm !== ent.text ? `${ent.text} → ${norm}` : ent.text;
-  const reviewer = ent.current_review ? ` · last: ${esc(ent.current_review.reviewer_name)}` : "";
-  const confidence = ent.confidence_score == null ? "" : `<span class="ent-confidence" title="Model confidence score">Confidence ${esc(ent.confidence_score)}</span>`;
-  const bar = `<span class="ent-bar" onclick="event.stopPropagation()">
-      <span class="ent-label-tip" title="${escA(mapping)} · ${escA(ent.label)}${escA(reviewer)}">${esc(mapping)} · ${esc(ent.label)}${reviewer}</span>
-      ${confidence}
-      <button class="ent-btn ent-btn-tp ${verdict==='tp'?'ent-active-tp':''}" ${dis||!editable?"disabled":""} onclick="setVerdict('${eidJs}','TP',event)">TP</button>
-      <button class="ent-btn ent-btn-fp ${verdict==='fp'?'ent-active-fp':''}" ${dis||!editable?"disabled":""} onclick="setVerdict('${eidJs}','FP',event)">FP</button>
-    </span>`;
-
-  return `<span class="ent-wrap ${isOpen?"open":""}"><span class="entity verdict-${verdict}" style="background:${s.bg};border-bottom-color:${s.bd}" data-type="${escA(ent.label)}" data-eid="${escA(ent.id)}" title="${escA(mapping)}" onclick="toggleEntityBar('${eidJs}','${side}',event)">${nestedHTML === null ? esc(displayText) : nestedHTML}</span>${bar}</span>`;
+function buildEntitySpan(ent, html = esc(ent.text)) {
+  const verdict = ent.current_review?.verdict?.toLowerCase() || "none";
+  return `<span class="entity verdict-${escA(verdict)}" data-color="${ontologyColor(ent.label)}" data-type="${escA(ent.label)}" data-eid="${escA(ent.id)}" role="button" tabindex="0" aria-controls="entityReview" aria-expanded="${S.openEntityId === ent.id}">${html}</span>`;
 }
 
-function toggleEntityBar(id, side, ev) {
-  if (ev) ev.stopPropagation();
-  const ref = S.entityIndex.get(id);
-  if (ref && !S.activeLabels.has(ref.entity.label)) return;
-  const same = S.openEntityId === id && S.openSide === side;
-  S.openEntityId = same ? null : id;
-  S.openSide = side;
-  rerenderEntity(id);
+function selectedHighlight() {
+  return _qs("chunkPane").querySelector('.entity[aria-expanded="true"]');
 }
-function closeMenu() {
+
+function openEntityReview(highlight) {
+  selectedHighlight()?.setAttribute("aria-expanded", "false");
+  S.openEntityId = highlight.dataset.eid;
+  highlight.setAttribute("aria-expanded", "true");
+  renderEntityReview();
+  _qs("entityReviewTitle").focus({preventScroll:true});
+}
+
+function closeEntityReview(restoreFocus = false) {
   if (!S.openEntityId) return;
-  S.openEntityId = null; renderChunks(true);
+  const highlight = selectedHighlight();
+  highlight?.setAttribute("aria-expanded", "false");
+  S.openEntityId = null;
+  _qs("entityReview").classList.add("hidden");
+  if (restoreFocus) highlight?.focus({preventScroll:true});
 }
 
-function rerenderEntity(id) {
-  if (S.entityIndex.has(id) && S.docDetail) renderChunks(true);
+function renderEntityReview() {
+  const ent = S.entityIndex.get(S.openEntityId);
+  if (!ent || S.tab !== "annotate" || !S.activeLabels.has(ent.label)) {
+    closeEntityReview();
+    return;
+  }
+  const review = ent.current_review;
+  const reviewed = review?.verdict === "TP" || review?.verdict === "FP";
+  const saving = S.saving.has(S.units.get(unitKey(ent)).ents[0].id);
+  const editable = canEditCurrentDoc();
+  _qs("reviewOriginal").textContent = ent.text;
+  _qs("reviewNormalized").textContent = normText(ent);
+  _qs("reviewClass").textContent = ent.label;
+  _qs("reviewClass").dataset.color = ontologyColor(ent.label);
+  _qs("reviewConfidence").textContent = ent.confidence_score ?? "Unavailable";
+  const status = _qs("reviewStatus");
+  const description = reviewed ? `${review.verdict} · ${review.reviewer_name}` : (review?.verdict || "Unreviewed");
+  status.textContent = saving ? "Saving…" : editable ? description : `${description} · Read-only`;
+  status.className = reviewed && !saving ? `review-status verdict-${review.verdict.toLowerCase()}` : "review-status";
+  _qs("reviewTp").hidden = _qs("reviewFp").hidden = reviewed;
+  _qs("reviewUndo").hidden = !reviewed;
+  _qs("reviewTp").disabled = _qs("reviewFp").disabled = _qs("reviewUndo").disabled = saving || !editable;
+  _qs("entityReview").classList.remove("hidden");
 }
 
-async function setVerdict(entityId, verdict, ev) {
-  ev.stopPropagation();
-  if (!canEditCurrentDoc() || S.saving.has(entityId)) return;
-  const ref = S.entityIndex.get(entityId);
-  if (!ref) return;
-  const prevReview = ref.entity.current_review;
-  const already = prevReview && prevReview.verdict === verdict;
-
-  S.saving.add(entityId); rerenderEntity(entityId);
+async function setVerdict(verdict) {
+  const ent = S.entityIndex.get(S.openEntityId);
+  if (!ent || !canEditCurrentDoc()) return;
+  const key = unitKey(ent);
+  const saveId = S.units.get(key).ents[0].id;
+  if (S.saving.has(saveId)) return;
+  const projectId = S.pid;
+  const documentId = S.docDetail.id;
+  _qs("entityReviewTitle").focus({preventScroll:true});
+  S.saving.add(saveId);
+  renderEntityReview();
   try {
-    if (already) {
-      // No "clear" endpoint server-side (reviews are append-only) —
-      // resubmitting the same verdict is a no-op visually.
-    } else {
-      const review = await api(`/projects/${S.pid}/entities/${entityId}/review`, { method: "POST", body: { verdict } });
-      // The backend applies the verdict to every mention sharing the normalized text.
-      const unit = S.units.get(unitKey(ref.entity));
-      for (const mention of unit ? unit.ents : [ref.entity]) mention.current_review = review;
-    }
+    const review = await api(`/projects/${projectId}/entities/${ent.id}/review`, { method: "POST", body: { verdict } });
+    if (S.pid !== projectId || S.docDetail?.id !== documentId || !S.entityIndex.has(ent.id)) return;
+    for (const mention of S.units.get(key).ents) mention.current_review = review.verdict === null ? null : review;
+    renderChunks(true);
+    updateDocHeader();
   } catch (e) {
     alert("Could not save review: " + e.message);
   } finally {
-    S.saving.delete(entityId); S.openEntityId = null;
-    rerenderEntity(entityId); updateDocHeader();
+    S.saving.delete(saveId);
+    renderEntityReview();
   }
 }
 /* ══════════════════════════════════════════════════════════
@@ -1051,9 +1049,8 @@ function buildLegend() {
   _qs("legendCard").style.display = "block";
   const sorted = [...S.labels].sort((a,b)=>(S.entityCounts[b]||0)-(S.entityCounts[a]||0));
   _qs("legendItems").innerHTML = sorted.map(lbl => {
-    const s = getStyle(lbl);
-    return `<div class="legend-tag" data-type="${escA(lbl)}" style="background:${s.bg};border-color:${s.bd}" onclick="toggleLabel('${escJ(lbl)}')">
-      <div class="legend-dot" style="background:${s.dot}"></div>
+    return `<div class="legend-tag" data-type="${escA(lbl)}" data-color="${ontologyColor(lbl)}" onclick="toggleLabel('${escJ(lbl)}')">
+      <div class="legend-dot"></div>
       <span class="legend-label">${esc(lbl)}</span>
       <span class="legend-count">${S.entityCounts[lbl]||0}</span>
     </div>`;
@@ -1064,9 +1061,16 @@ function toggleLabel(t) { S.activeLabels.has(t) ? S.activeLabels.delete(t) : S.a
 function selectAllLabels() { S.activeLabels = new Set(S.labels); applyVisibility(); }
 function deselectAllLabels() { S.activeLabels.clear(); applyVisibility(); }
 function applyVisibility() {
-  document.querySelectorAll(".entity").forEach(el => { el.classList.toggle("entity-hidden", !S.activeLabels.has(el.dataset.type)); });
+  document.querySelectorAll(".entity").forEach(el => {
+    const visible = S.activeLabels.has(el.dataset.type);
+    el.classList.toggle("entity-hidden", !visible);
+    el.tabIndex = visible ? 0 : -1;
+    if (visible) el.setAttribute("role", "button");
+    else el.removeAttribute("role");
+  });
   document.querySelectorAll(".unlocated-row").forEach(el => { el.classList.toggle("entity-hidden", !S.activeLabels.has(el.dataset.type)); });
   document.querySelectorAll(".legend-tag").forEach(el => { el.classList.toggle("inactive", !S.activeLabels.has(el.dataset.type)); });
+  if (!S.activeLabels.has(S.entityIndex.get(S.openEntityId)?.label)) closeEntityReview();
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -1074,6 +1078,7 @@ function applyVisibility() {
    ══════════════════════════════════════════════════════════ */
 function showTab(tab) {
   S.tab = tab;
+  if (tab !== "annotate") closeEntityReview();
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   _qs("chunkPane").style.display  = tab==="annotate" ? "" : "none";
   _qs("metricsPanel").style.display  = tab==="metrics"  ? "" : "none";

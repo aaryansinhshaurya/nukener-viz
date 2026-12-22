@@ -6,7 +6,7 @@ from app.models.review import ReviewVerdict
 
 
 class ReviewCreate(BaseModel):
-    verdict: ReviewVerdict
+    verdict: ReviewVerdict | None
     note: Optional[str] = None
 
 
@@ -14,7 +14,7 @@ class ReviewOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    verdict: ReviewVerdict
+    verdict: ReviewVerdict | None
     reviewer_id: uuid.UUID
     reviewer_name: str
     note: Optional[str] = None

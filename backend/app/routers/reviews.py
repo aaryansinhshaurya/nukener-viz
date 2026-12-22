@@ -54,12 +54,10 @@ async def submit_review(
     membership: ProjectMember = Depends(require_project_role(REVIEW_ROLES)),
     db: Session = Depends(get_db),
 ):
-    """Mark a model-predicted entity as True Positive or False Positive.
-    Submitting again later (e.g. changing your mind) just adds a new row —
-    the old verdict is preserved, not overwritten."""
+    """Mark a predicted entity as TP or FP, or clear its verdict with null."""
     entity = _get_entity_in_project(db, project_id, entity_id)
     chunk = db.get(Chunk, entity.chunk_id)
-    lock = get_active_lock(db, chunk.document_id)
+    lock = get_active_lock(db, chunk.document_id, for_update=True)
     if lock is None or lock.locked_by != membership.user_id:
         raise HTTPException(status_code=409, detail="Lock this document before reviewing it")
 
@@ -69,8 +67,8 @@ async def submit_review(
             detail="Only model predictions can receive TP or FP reviews.",
         )
 
-    if payload.verdict not in (ReviewVerdict.TP, ReviewVerdict.FP):
-        raise HTTPException(status_code=400, detail="verdict must be TP or FP for a model-predicted entity")
+    if payload.verdict not in (ReviewVerdict.TP, ReviewVerdict.FP, None):
+        raise HTTPException(status_code=400, detail="verdict must be TP, FP, or null for a model-predicted entity")
 
     review = Review(
         entity_id=entity.id,

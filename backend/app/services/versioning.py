@@ -33,7 +33,7 @@ def _serialize_project(db: Session, project_id: uuid.UUID) -> dict:
                     {
                         "id": str(r.id),
                         "reviewer_id": str(r.reviewer_id),
-                        "verdict": r.verdict.value,
+                        "verdict": r.verdict.value if r.verdict is not None else None,
                         "note": r.note,
                         "created_at": r.created_at.isoformat(),
                     }
@@ -199,7 +199,7 @@ def revert_to_version(db: Session, project_id: uuid.UUID, version: ProjectVersio
                         id=uuid.UUID(rev_blob["id"]),
                         entity_id=entity.id,
                         reviewer_id=uuid.UUID(rev_blob["reviewer_id"]),
-                        verdict=ReviewVerdict(rev_blob["verdict"]),
+                        verdict=ReviewVerdict(rev_blob["verdict"]) if rev_blob["verdict"] is not None else None,
                         note=rev_blob.get("note"),
                         created_at=datetime.fromisoformat(rev_blob["created_at"]),
                     )
