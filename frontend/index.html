@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=entity-review">
+<link rel="stylesheet" href="style.css?v=entity-review-spacing">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -251,7 +251,7 @@
               <h2 id="entityReviewTitle" tabindex="-1">Entity review</h2>
               <button type="button" class="btn-tiny" onclick="closeEntityReview(true)" aria-label="Close entity review">&times;</button>
             </div>
-            <dl class="entity-review-details">
+            <dl class="entity-review-details" tabindex="0">
               <div><dt>Original text</dt><dd id="reviewOriginal"></dd></div>
               <div><dt>Normalized text</dt><dd id="reviewNormalized"></dd></div>
               <div><dt>Entity class</dt><dd><span class="entity-class-chip" id="reviewClass"></span></dd></div>
