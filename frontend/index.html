@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=document-progress">
+<link rel="stylesheet" href="style.css?v=dashboard-project-creation">
 
 <script>
   const savedTheme = localStorage.getItem("nfkd-viz-theme");
@@ -90,7 +90,7 @@
 </section>
 
 <section class="dashboard hidden" id="dashboardPage">
-  <header class="dashboard-header"><div><div class="eyebrow brand-eyebrow">NFKD NER Review · Your workspace</div><h1 id="dashboardGreeting">Projects</h1></div><div class="dashboard-actions"><button class="btn btn-ghost theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch color theme"></button><button class="btn btn-primary" onclick="showModal()">+ New project</button><button class="btn btn-ghost" onclick="logout()">Log out</button></div></header>
+  <header class="dashboard-header"><div><div class="eyebrow brand-eyebrow">NFKD NER Review · Your workspace</div><h1 id="dashboardGreeting">Projects</h1></div><div class="dashboard-actions"><button class="btn btn-ghost theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch color theme"></button><button class="btn btn-primary" type="button" onclick="showNewProjectDialog()">+ New project</button><button class="btn btn-ghost" onclick="logout()">Log out</button></div></header>
   <div class="dashboard-content" id="dashboardContent">
     <div id="pendingInviteBanner" class="invite-preview hidden" role="status" aria-live="polite"></div>
     <h2>Starred projects</h2>
@@ -103,49 +103,30 @@
     <div id="dashboardTrash" class="dashboard-trash"></div>
     <input type="file" id="dashboardUploadInput" accept=".csv,.json,.jsonl" class="hidden" aria-label="Upload project dataset">
   </div>
+  <dialog class="modal glass dashboard-dialog" id="newProjectDialog" aria-labelledby="newProjectTitle">
+    <form onsubmit="event.preventDefault(); createProject()">
+      <h2 id="newProjectTitle">New project</h2>
+      <label class="field-label" for="newProjectName">Project name</label>
+      <input class="field" id="newProjectName" placeholder="My NER Project" required maxlength="255" autofocus>
+      <div class="error-text" id="newProjectError" role="alert"></div>
+      <div class="dashboard-dialog-actions">
+        <button class="btn btn-ghost" type="button" onclick="document.getElementById('newProjectDialog').close()">Cancel</button>
+        <button class="btn btn-primary" id="createProjectButton" type="submit">Create project</button>
+      </div>
+    </form>
+  </dialog>
 </section>
 
-<dialog class="modal glass archive-dialog" id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveMessage">
+<dialog class="modal glass dashboard-dialog" id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveMessage">
   <form method="dialog">
     <h2 id="archiveTitle">Archive project?</h2>
     <p class="modal-desc" id="archiveMessage"></p>
-    <div class="archive-dialog-actions">
+    <div class="dashboard-dialog-actions">
       <button class="btn btn-ghost" type="submit" value="no" autofocus>No</button>
       <button class="btn btn-primary" type="submit" value="yes">Yes</button>
     </div>
   </form>
 </dialog>
-
-<!-- ══ PROJECT PICKER MODAL ══════════════════════════════ -->
-<div class="overlay hidden" id="overlay">
-  <div class="modal glass">
-    <div class="modal-header">
-      <span class="modal-logo">🏷️ Projects</span>
-      <button class="icon-btn" onclick="hideModal()" aria-label="Close">×</button>
-    </div>
-    <p class="modal-desc">Create a new project and upload a dataset, or open an existing one.</p>
-
-    <label class="field-label">New project name</label>
-    <input class="field" id="newProjectName" placeholder="My NER Project">
-    <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px" onclick="createProject()">⊕ Create project</button>
-
-    <div id="uploadSection" style="display:none;margin-top:16px">
-      <div class="divider-row"><hr class="divider"><span class="divider-label">Upload dataset</span><hr class="divider"></div>
-      <label class="upload-zone" id="uploadZone">
-        <input type="file" id="uploadFileInput" accept=".csv,.json,.jsonl" style="display:none">
-        <div class="upload-icon">📂</div>
-        <div class="upload-label">Click to upload or drag &amp; drop</div>
-        <div class="upload-sub">CSV, JSON, or JSONL — document_id, source, cleaned_title, cleaned_content (or chunk_id + chunk_text), entities[entity_text, entity_normalized_text, entity_class, entity_confidence_score]. Select a highlighted entity in the original text to see its details and review it.</div>
-      </label>
-      <div id="uploadStatus" class="status-line"></div>
-    </div>
-
-    <div class="divider-row"><hr class="divider"><span class="divider-label">Your projects</span><hr class="divider"></div>
-    <div class="project-list" id="projectList">
-      <div class="empty-state">Loading…</div>
-    </div>
-  </div>
-</div>
 
 <!-- ══ QUICK SAVE VERSION MODAL ══════════════════════════ -->
 <div class="overlay hidden" id="saveVersionOverlay">
@@ -189,7 +170,6 @@
         <div class="avatar" id="userAvatar">?</div>
         <span id="userPillName">You</span>
       </div>
-      <button class="btn btn-ghost" onclick="showModal(); loadProjectList()">⊕ Projects</button>
       <button class="btn btn-ghost" onclick="showDashboard()">Dashboard</button>
       <button class="btn btn-ghost theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch color theme"></button>
       <button class="btn btn-ghost" onclick="logout()">Log out</button>
@@ -257,7 +237,7 @@
             <div class="welcome" id="welcomeState">
               <div class="welcome-glyph">✦</div>
               <h2>Open a project to begin</h2>
-              <p>Create or open a project using the <strong>⊕ Projects</strong> button above.</p>
+              <p>Create or open a project from the <strong>Dashboard</strong>.</p>
               <div class="format-hint">
                 <div class="hint-block"><strong>CSV columns</strong><br>document_id, source, cleaned_title, cleaned_content, entities<br><code>entities: [{"entity_text":"...","entity_normalized_text":"...","entity_class":"..."}]</code></div>
                 <div class="hint-block">Every entity in the dataset is loaded. Exact matches, including one entity nested inside another, are highlighted. Entries without a text match appear below the chunk.</div>
@@ -296,6 +276,6 @@
   </div>
 </div>
 
-<script src="app.js?v=document-progress"></script>
+<script src="app.js?v=dashboard-project-creation"></script>
 </body>
 </html>

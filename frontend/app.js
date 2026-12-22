@@ -165,10 +165,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     else { localStorage.removeItem("ner_refresh_token"); }
   }
 
-  document.getElementById("uploadFileInput").addEventListener("change", e => {
-    if (e.target.files[0]) handleUpload(e.target.files[0]);
-    e.target.value = "";
-  });
   _qs("dashboardContent").addEventListener("click", e => {
     const button = e.target.closest("button[data-project-action]");
     if (!button) return;
@@ -441,7 +437,7 @@ function logout() {
   _qs("dashboardTrash").textContent = "";
   resetUI();
   _qs("userPill").style.display = "none";
-  hideModal();
+  _qs("newProjectDialog").close();
   _qs("dashboardPage").classList.add("hidden");
   _qs("appShell").classList.add("hidden");
   _qs("landingPage").classList.remove("hidden");
@@ -449,40 +445,27 @@ function logout() {
 }
 
 /* ══════════════════════════════════════════════════════════
-   Project picker
+   Project dashboard
    ══════════════════════════════════════════════════════════ */
-function showModal() { _qs("overlay").classList.remove("hidden"); }
-function hideModal() { _qs("overlay").classList.add("hidden"); _qs("uploadSection").style.display = "none"; }
+function showNewProjectDialog() {
+  const dialog = _qs("newProjectDialog");
+  if (!S.meId || _qs("dashboardPage").classList.contains("hidden") || dialog.open) return;
+  _qs("newProjectName").value = "";
+  _qs("newProjectError").textContent = "";
+  dialog.showModal();
+}
 
 let projectListRequest = 0;
 async function loadProjectList() {
   const request = ++projectListRequest;
   const userId = S.meId;
-  const el = _qs("projectList");
-  el.innerHTML = `<div class="empty-state">Loading…</div>`;
   try {
     const list = await api("/projects");
     if (request !== projectListRequest || S.meId !== userId) return;
     S.projects = list;
     renderDashboardProjects(list);
-    if (!list.length) { el.innerHTML = `<div class="empty-state">No projects yet — create one above.</div>`; return; }
-    el.innerHTML = list.map(p => {
-      const isOwner = p.role === "owner";
-      return `
-      <div class="project-row" onclick="openProject('${p.id}','${escJ(p.name)}')">
-        <div>
-          <div class="project-name">${esc(p.name)}</div>
-          <div class="project-date">${(p.updated_at || p.created_at || "").slice(0,10)}${p.archived_at ? " · Archived" : ""}</div>
-        </div>
-        <div class="project-actions">
-          <span class="project-role">${esc(p.role || (isOwner ? "owner" : "member"))}</span>
-          ${isOwner ? `<button class="btn btn-danger btn-tiny" onclick="event.stopPropagation(); deleteProject('${p.id}','${escJ(p.name)}')">Delete</button>` : ""}
-        </div>
-      </div>`;
-    }).join("");
   } catch (e) {
     if (request !== projectListRequest || S.meId !== userId) return;
-    el.innerHTML = `<div class="empty-state" style="color:#e5484d">⚠️ ${esc(e.message)}</div>`;
     if (!S.projects.length) _qs("dashboardProjects").textContent = e.message;
   }
 }
@@ -587,20 +570,35 @@ async function deleteProject(projectId, name) {
 }
 
 async function createProject() {
-  const name = _qs("newProjectName").value.trim();
-  if (!name) { _qs("newProjectName").focus(); return; }
+  const dialog = _qs("newProjectDialog");
+  const submit = _qs("createProjectButton");
+  const input = _qs("newProjectName");
+  const error = _qs("newProjectError");
+  if (!dialog.open || _qs("dashboardPage").classList.contains("hidden") || submit.disabled) return;
+  const name = input.value.trim();
+  if (!name) { error.textContent = "Enter a project name."; input.focus(); return; }
+
+  const userId = S.meId;
+  error.textContent = "";
+  submit.disabled = true;
   try {
     const proj = await api("/projects", { method: "POST", body: { name } });
-    S.pid = proj.id; S.pname = proj.name;
-    _qs("uploadSection").style.display = "block";
-    _qs("uploadStatus").textContent = `Project "${proj.name}" created — now upload its dataset.`;
-    _qs("newProjectName").value = "";
-    loadProjectList();
-  } catch (e) { alert("Could not create project: " + e.message); }
+    if (S.meId !== userId) return;
+    dialog.close();
+    S.projects = [{...proj, role: "owner"}, ...S.projects.filter(project => project.id !== proj.id)];
+    renderDashboardProjects(S.projects);
+    await loadProjectList();
+    if (!_qs("dashboardPage").classList.contains("hidden")) {
+      _qs("dashboardProjects").querySelector(`[data-project-action="upload"][data-project-id="${CSS.escape(proj.id)}"]`)?.focus();
+    }
+  } catch (e) {
+    if (S.meId === userId) error.textContent = "Could not create project: " + e.message;
+  } finally {
+    submit.disabled = false;
+  }
 }
 
-async function handleUpload(file, projectId = S.pid, projectName = S.pname, statusEl = _qs("uploadStatus")) {
-  if (!projectId) { setUploadStatus("❌ Create a project first.", true, statusEl); return; }
+async function handleUpload(file, projectId, projectName, statusEl) {
   setUploadStatus(`⏳ Uploading ${file.name}…`, false, statusEl);
   const form = new FormData();
   form.append("file", file);
@@ -621,22 +619,10 @@ async function handleUpload(file, projectId = S.pid, projectName = S.pname, stat
     if (notices.length) alert(notices.join("\n"));
   } catch (e) { setUploadStatus(`❌ ${e.message}`, true, statusEl); }
 }
-function setUploadStatus(msg, err=false, el=_qs("uploadStatus")) {
+function setUploadStatus(msg, err, el) {
   if (!el) return;
   el.textContent = msg; el.style.color = err ? "var(--bad)" : "";
 }
-
-/* Drag & drop onto the upload zone */
-document.addEventListener("dragover", e => {
-  if (!_qs("uploadSection") || _qs("uploadSection").style.display === "none") return;
-  e.preventDefault(); document.body.classList.add("drag-active");
-});
-document.addEventListener("dragleave", () => document.body.classList.remove("drag-active"));
-document.addEventListener("drop", e => {
-  if (!_qs("uploadSection") || _qs("uploadSection").style.display === "none") return;
-  e.preventDefault(); document.body.classList.remove("drag-active");
-  if (e.dataTransfer.files[0]) handleUpload(e.dataTransfer.files[0]);
-});
 
 /* ══════════════════════════════════════════════════════════
    Open project
@@ -653,7 +639,7 @@ async function openProject(pid, name = "") {
     units: new Map(), locks: {}, versionPreview: null,
   });
 
-  hideModal();
+  _qs("newProjectDialog").close();
   _qs("dashboardPage").classList.add("hidden");
   _qs("appShell").classList.remove("hidden");
   _qs("projectSubtitle").textContent = S.pname;
@@ -687,7 +673,7 @@ async function openProject(pid, name = "") {
   if (S.documents.length) selectDoc(S.documents[0].doc_id_external);
   else {
     _qs("mainHeader").style.display = "none";
-    _qs("chunkPane").innerHTML = `<div class="empty-state">This project has no documents yet — upload a dataset from the ⊕ Projects menu.</div>`;
+    _qs("chunkPane").innerHTML = `<div class="empty-state">This project has no documents yet.${S.myRole === "owner" ? " Upload a dataset from the project card on the Dashboard." : ""}</div>`;
     _qs("welcomeState").style.display = "none";
   }
 }
