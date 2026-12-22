@@ -499,7 +499,7 @@ function projectCard(p) {
       ${p.role === "owner" ? `<button class="toolbar-btn" type="button" data-project-action="archive" data-project-id="${escA(p.id)}">${p.archived_at ? "Unarchive" : "Archive"}</button>` : ""}
     </div>
     ${p.role === "owner" ? `<div class="dashboard-card-actions">
-      <button class="btn btn-ghost" type="button" data-project-action="upload" data-project-id="${escA(p.id)}" aria-label="${escA(datasetLabel)}">${datasetAction}
+      <button class="btn ${p.has_dataset ? "btn-ghost" : "btn-primary"}" type="button" data-project-action="upload" data-project-id="${escA(p.id)}" aria-label="${escA(datasetLabel)}">${datasetAction}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3m0 0L7 8m5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
       </button>
       <button class="btn btn-danger" type="button" data-project-action="delete" data-project-id="${escA(p.id)}" aria-label="Delete ${escA(p.name)}">Delete Project
