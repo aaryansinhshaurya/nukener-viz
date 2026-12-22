@@ -1,9 +1,10 @@
 import json
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import JSON, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -19,9 +20,10 @@ class ProjectDashboardTests(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         self.addCleanup(engine.dispose)
-        Base.metadata.create_all(engine, tables=[
-            table for table in Base.metadata.sorted_tables if table is not ProjectVersion.__table__
-        ])
+        snapshot_column = patch.object(ProjectVersion.__table__.c.snapshot, "type", JSON())
+        snapshot_column.start()
+        self.addCleanup(snapshot_column.stop)
+        Base.metadata.create_all(engine)
         with Session(engine, expire_on_commit=False) as db:
             owner = User(name="Owner", email="owner@example.com", hashed_password="unused")
             viewer = User(name="Viewer", email="viewer@example.com", hashed_password="unused")
@@ -87,3 +89,47 @@ class ProjectDashboardTests(unittest.TestCase):
         self.assertTrue(self.projects()[0]["starred"])
         self.assertEqual(self.client.put(project + "/star", json={"starred": False}).status_code, 204)
         self.assertFalse(self.projects()[0]["starred"])
+
+    def test_change_dataset_validates_and_restores_previous_reviews(self):
+        project = f"/projects/{self.project_id}"
+        document = project + "/documents/doc"
+        change = project + "/upload?replace=true"
+
+        def payload(text, entity):
+            rows = [{"document_id": "doc", "cleaned_content": text,
+                     "entities": [{"entity_text": entity, "entity_class": "Fusion Device"}]}]
+            return {"file": ("predictions.json", json.dumps(rows), "application/json")}
+
+        initial = self.client.post(change, files=payload("SPARC tested", "SPARC"))
+        self.assertEqual(initial.status_code, 201, initial.text)
+        self.assertIsNone(initial.json()["backup_version_id"])
+        old = self.client.get(document).json()
+        old_entity = old["chunks"][0]["entities"][0]["id"]
+        self.assertEqual(self.client.post(document + "/lock").status_code, 201)
+        self.assertEqual(self.client.post(f"{project}/entities/{old_entity}/review", json={"verdict": "TP"}).status_code, 201)
+
+        replacement = payload("ITER reported", "ITER")
+        self.assertEqual(self.client.post(change, files=replacement).status_code, 409)
+        self.assertEqual(self.client.post(document + "/unlock").status_code, 204)
+        self.assertEqual(self.client.post(change, files={"file": ("bad.json", "[]")}).status_code, 422)
+        self.assertEqual(self.client.post(project + "/upload", files=replacement).status_code, 409)
+        with patch("app.routers.documents.touch_project", side_effect=RuntimeError("Upload interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "Upload interrupted"):
+                self.client.post(change, files=replacement)
+        self.assertEqual(self.client.get(document).json()["id"], old["id"])
+        self.assertEqual(self.client.get(project + "/versions").json(), [])
+
+        result = self.client.post(change, files=replacement)
+        self.assertEqual(result.status_code, 201, result.text)
+        self.assertNotEqual(self.client.get(document).json()["id"], old["id"])
+        self.assertEqual(self.client.get(document).json()["chunks"][0]["text"], "ITER reported")
+        version = f"{project}/versions/{result.json()['backup_version_id']}"
+        snapshot = self.client.get(version).json()["snapshot"]
+        saved_entity = snapshot["documents"][0]["chunks"][0]["entities"][0]
+        self.assertEqual(saved_entity["reviews"][0]["verdict"], "TP")
+        comparison = self.client.get(version + "/compare").json()
+        restored = self.client.post(version + "/revert", json={"expected_current_hash": comparison["current_hash"]})
+        self.assertEqual(restored.status_code, 200, restored.text)
+        entity = self.client.get(document).json()["chunks"][0]["entities"][0]
+        self.assertEqual(entity["id"], old_entity)
+        self.assertEqual(entity["current_review"]["verdict"], "TP")

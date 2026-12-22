@@ -1,6 +1,6 @@
 import uuid
 from collections import Counter
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 from app.db import get_db
@@ -12,8 +12,10 @@ from app.schemas.review import ReviewOut
 from app.auth.dependencies import require_project_role
 from app.services.ingestion import parse_dataset, align_chunks, validate_chunks, IngestionError
 from app.services.reviews import get_latest_reviews_map
-from app.services.project_activity import touch_project
+from app.services.project_activity import lock_active_project, touch_project
+from app.services.locking import clear_inactive_project_locks, lock_manager, LockError
 from app.services.metrics import get_project_document_coverage
+from app.services.versioning import stage_version
 from app.config import settings
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["documents"])
@@ -23,11 +25,13 @@ ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
 @router.post("/upload", response_model=UploadSummary, status_code=status.HTTP_201_CREATED)
 def upload_dataset(
     project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    replace: bool = False,
     _membership: ProjectMember = Depends(require_project_role([ProjectRole.OWNER])),
     db: Session = Depends(get_db),
 ):
-    """Create a chunk dataset, or add missing predictions from the same one."""
+    """Load a dataset, repair matching predictions, or replace it after saving a version."""
     raw = file.file.read(settings.MAX_UPLOAD_BYTES + 1)
     if len(raw) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Upload exceeds the configured size limit")
@@ -38,13 +42,24 @@ def upload_dataset(
     except IngestionError as exc:
         raise HTTPException(status_code=422, detail={"errors": exc.errors}) from exc
 
+    lock_active_project(db, project_id)
     existing_documents = (
         db.query(Document)
         .options(selectinload(Document.chunks).selectinload(Chunk.entities))
         .filter(Document.project_id == project_id)
         .all()
     )
-    if existing_documents:
+    backup = None
+    if existing_documents and replace:
+        try:
+            clear_inactive_project_locks(db, project_id)
+        except LockError as exc:
+            raise HTTPException(status_code=409, detail="Unlock all documents before changing the dataset") from exc
+        backup = stage_version(db, project_id, _membership.user_id, "Before dataset change")
+        for document in existing_documents:
+            db.delete(document)
+        db.flush()
+    elif existing_documents:
         summary = _add_missing_entities(db, existing_documents, chunks, entities_without_offsets)
         if summary.entities_created or summary.entities_relocated:
             touch_project(db, project_id)
@@ -81,10 +96,14 @@ def upload_dataset(
             ))
             entities_created += 1
     touch_project(db, project_id)
+    backup_id = backup.id if backup is not None else None
     db.commit()
+    if replace:
+        background_tasks.add_task(lock_manager.broadcast, project_id, {"type": "dataset_changed"})
     return UploadSummary(
         documents_created=len(doc_map), chunks_created=len(chunks),
         entities_created=entities_created, entities_without_offsets=entities_without_offsets,
+        backup_version_id=backup_id,
     )
 
 

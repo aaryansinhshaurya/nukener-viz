@@ -10,7 +10,7 @@ from app.schemas.review import ReviewCreate, ReviewOut
 from app.auth.dependencies import require_project_role
 from app.services.locking import get_active_lock, lock_manager
 from app.services.reviews import normalized_key
-from app.services.project_activity import touch_project
+from app.services.project_activity import lock_active_project, touch_project
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["reviews"])
 
@@ -56,6 +56,7 @@ async def submit_review(
     db: Session = Depends(get_db),
 ):
     """Mark a predicted entity as TP or FP, or clear its verdict with null."""
+    lock_active_project(db, project_id)
     entity = _get_entity_in_project(db, project_id, entity_id)
     chunk = db.get(Chunk, entity.chunk_id)
     lock = get_active_lock(db, chunk.document_id, for_update=True)

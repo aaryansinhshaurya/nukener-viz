@@ -98,3 +98,13 @@ def get_active_lock(db: Session, document_id: uuid.UUID, *, for_update: bool = F
     if lock is not None and _is_expired(lock):
         return None
     return lock
+
+
+def clear_inactive_project_locks(db: Session, project_id: uuid.UUID) -> None:
+    locks = (db.query(DocumentLock).join(Document, DocumentLock.document_id == Document.id)
+             .filter(Document.project_id == project_id).all())
+    if any(not _is_expired(lock) for lock in locks):
+        raise LockError("Unlock all documents in this project before continuing")
+    for lock in locks:
+        db.delete(lock)
+    db.flush()

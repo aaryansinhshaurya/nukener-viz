@@ -10,6 +10,7 @@ from app.schemas.locking import LockOut
 from app.auth.dependencies import require_project_role, get_current_user
 from app.auth.jwt_handler import decode_token
 from app.services.locking import lock_manager, acquire_lock, release_lock, get_active_lock, LockError
+from app.services.project_activity import lock_active_project
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["locking"])
 
@@ -51,6 +52,7 @@ async def lock_document(
     broadcasts the new state over WebSocket to everyone else watching
     this project — this is what makes the other tabs grey the doc out
     instantly instead of only finding out on their next request."""
+    lock_active_project(db, project_id)
     document = _get_document(db, project_id, doc_id_external)
     try:
         lock = acquire_lock(db, document, current_user)

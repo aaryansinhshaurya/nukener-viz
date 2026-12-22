@@ -5,12 +5,11 @@ from app.db import get_db
 from app.models.project import ProjectMember, ProjectRole
 from app.models.version import ProjectVersion
 from app.models.user import User
-from app.models.document import Document
-from app.models.locking import DocumentLock
-from app.services.locking import get_active_lock
+from app.services.locking import clear_inactive_project_locks, LockError
+from app.services.project_activity import lock_active_project
 from app.schemas.version import VersionCreate, VersionOut, RevertResult, RevertRequest
 from app.auth.dependencies import require_project_role, get_current_user
-from app.services.versioning import create_version, list_versions, revert_to_version, _serialize_project, compare_snapshots, snapshot_hash
+from app.services.versioning import create_version, list_versions, revert_to_version, stage_version, _serialize_project, compare_snapshots, snapshot_hash
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["versions"])
 
@@ -78,6 +77,7 @@ def revert_version(
     """Owner-only. Replaces the project's current state with the chosen
     snapshot — all metrics, review verdicts, and entity states afterward
     reflect that version, not whatever was there a moment ago."""
+    lock_active_project(db, project_id)
     version = (
         db.query(ProjectVersion)
         .filter(ProjectVersion.id == version_id, ProjectVersion.project_id == project_id)
@@ -88,14 +88,11 @@ def revert_version(
     if snapshot_hash(_serialize_project(db, project_id)) != payload.expected_current_hash:
         raise HTTPException(status_code=409, detail="Project changed since preview; inspect the comparison again")
 
-    locks = (db.query(DocumentLock).join(Document, DocumentLock.document_id == Document.id)
-             .filter(Document.project_id == project_id).all())
-    if any(get_active_lock(db, lock.document_id) for lock in locks):
-        raise HTTPException(status_code=409, detail="Unlock all documents before reverting")
-    for lock in locks:
-        db.delete(lock)
-    db.flush()
-    create_version(db, project_id, _membership.user_id, f"Before revert to {version.label}")
+    try:
+        clear_inactive_project_locks(db, project_id)
+    except LockError as exc:
+        raise HTTPException(status_code=409, detail="Unlock all documents before reverting") from exc
+    stage_version(db, project_id, _membership.user_id, f"Before revert to {version.label}")
     counts = revert_to_version(db, project_id, version)
     return RevertResult(
         version_id=version.id,

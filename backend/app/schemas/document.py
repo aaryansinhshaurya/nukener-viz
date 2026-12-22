@@ -58,6 +58,7 @@ class UploadSummary(BaseModel):
     entities_relocated: int = 0
     entities_without_offsets: int = 0
     entities_skipped: int = 0
+    backup_version_id: uuid.UUID | None = None
 
 
 class EntityOut(BaseModel):

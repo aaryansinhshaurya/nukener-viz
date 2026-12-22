@@ -14,6 +14,7 @@ from app.schemas.project import (ProjectCreate, ProjectOut, InviteRequest, Membe
                                  InvitationOut, InvitationLinkOut, InvitationPreviewOut, InvitationAccept,
                                  ProjectArchive, ProjectStar)
 from app.services.tokens import new_token, token_digest
+from app.services.project_activity import lock_active_project
 from app.config import settings
 from app.auth.dependencies import get_current_user, require_project_role
 
@@ -310,6 +311,7 @@ def delete_project(
     db: Session = Depends(get_db),
 ):
     """Hide a project and allow any owner to restore it for 30 days."""
+    lock_active_project(db, project_id)
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")

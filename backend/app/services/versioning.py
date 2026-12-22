@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.document import Document, Chunk, Entity, EntitySource
 from app.models.review import Review, ReviewVerdict
 from app.models.version import ProjectVersion
-from app.services.project_activity import touch_project
+from app.services.project_activity import lock_active_project, touch_project
 
 
 def _serialize_project(db: Session, project_id: uuid.UUID) -> dict:
@@ -69,7 +69,7 @@ def _serialize_project(db: Session, project_id: uuid.UUID) -> dict:
     return {"documents": doc_list}
 
 
-def create_version(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, label: str | None) -> ProjectVersion:
+def stage_version(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, label: str | None) -> ProjectVersion:
     snapshot = _serialize_project(db, project_id)
     version = ProjectVersion(
         project_id=project_id,
@@ -78,6 +78,12 @@ def create_version(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, label
         snapshot=snapshot,
     )
     db.add(version)
+    return version
+
+
+def create_version(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, label: str | None) -> ProjectVersion:
+    lock_active_project(db, project_id)
+    version = stage_version(db, project_id, user_id, label)
     touch_project(db, project_id)
     db.commit()
     db.refresh(version)
