@@ -98,8 +98,7 @@ def upload_dataset(
     touch_project(db, project_id)
     backup_id = backup.id if backup is not None else None
     db.commit()
-    if replace:
-        background_tasks.add_task(lock_manager.broadcast, project_id, {"type": "dataset_changed"})
+    background_tasks.add_task(lock_manager.broadcast, project_id, {"type": "dataset_changed"})
     return UploadSummary(
         documents_created=len(doc_map), chunks_created=len(chunks),
         entities_created=entities_created, entities_without_offsets=entities_without_offsets,

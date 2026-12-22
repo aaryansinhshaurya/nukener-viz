@@ -10,7 +10,7 @@ from app.models.project import Project, ProjectMember, ProjectRole, MemberStatus
 from app.models.document import Document
 from app.models.locking import DocumentLock
 from app.models.token import ProjectInvitation
-from app.schemas.project import (ProjectCreate, ProjectOut, InviteRequest, MemberOut,
+from app.schemas.project import (ProjectCreate, ProjectOut, ProjectSummaryOut, InviteRequest, MemberOut,
                                  InvitationOut, InvitationLinkOut, InvitationPreviewOut, InvitationAccept,
                                  ProjectArchive, ProjectStar)
 from app.services.tokens import new_token, token_digest
@@ -45,15 +45,16 @@ def create_project(
     return project
 
 
-@router.get("", response_model=list[ProjectOut])
+@router.get("", response_model=list[ProjectSummaryOut])
 def list_my_projects(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Only returns projects the current user is an accepted member of —
     this is what makes projects private by default."""
+    has_dataset = db.query(Document.id).filter(Document.project_id == Project.id).exists()
     rows = (
-        db.query(Project, ProjectMember)
+        db.query(Project, ProjectMember, has_dataset.label("has_dataset"))
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .filter(
             ProjectMember.user_id == current_user.id,
@@ -63,8 +64,9 @@ def list_my_projects(
         .order_by(Project.updated_at.desc(), Project.created_at.desc(), Project.id)
         .all()
     )
-    return [ProjectOut.model_validate(project).model_copy(update={"role": member.role, "starred": member.starred})
-            for project, member in rows]
+    return [ProjectSummaryOut.model_validate(project).model_copy(update={
+        "role": member.role, "starred": member.starred, "has_dataset": present,
+    }) for project, member, present in rows]
 
 
 @router.get("/deleted/mine", response_model=list[ProjectOut])

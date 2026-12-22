@@ -183,8 +183,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     const project = S.projects.find(p => p.id === e.target.dataset.projectId && p.role === "owner");
     e.target.value = "";
     if (file && project) {
-      if (!confirm(`Use “${file.name}” as the dataset for “${project.name}”?\n\nAny previous dataset and reviews will be saved under Versions.`)) return;
-      handleUpload(file, project.id, project.name, _qs(`dashboard-upload-status-${project.id}`));
+      if (project.has_dataset && !confirm(`Use “${file.name}” as the dataset for “${project.name}”?\n\nThe previous dataset and reviews will be saved under Versions.`)) return;
+      handleUpload(file, project, _qs(`dashboard-upload-status-${project.id}`));
     }
   });
   _qs("chunkPane").addEventListener("click", e => {
@@ -485,6 +485,8 @@ function renderDashboardProjects(projects) {
 
 function projectCard(p) {
   const modified = p.updated_at || p.created_at;
+  const datasetAction = p.has_dataset ? "Change Dataset" : "Upload Dataset";
+  const datasetLabel = p.has_dataset ? `Change dataset for ${p.name}` : `Upload dataset to ${p.name}`;
   return `<article class="dashboard-card">
     <div class="dashboard-card-heading">
       <span class="project-role">${esc(p.role || "member")}</span>
@@ -497,7 +499,7 @@ function projectCard(p) {
       ${p.role === "owner" ? `<button class="toolbar-btn" type="button" data-project-action="archive" data-project-id="${escA(p.id)}">${p.archived_at ? "Unarchive" : "Archive"}</button>` : ""}
     </div>
     ${p.role === "owner" ? `<div class="dashboard-card-actions">
-      <button class="btn btn-ghost" type="button" data-project-action="upload" data-project-id="${escA(p.id)}" aria-label="Change dataset for ${escA(p.name)}">Change Dataset
+      <button class="btn btn-ghost" type="button" data-project-action="upload" data-project-id="${escA(p.id)}" aria-label="${escA(datasetLabel)}">${datasetAction}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3m0 0L7 8m5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
       </button>
       <button class="btn btn-danger" type="button" data-project-action="delete" data-project-id="${escA(p.id)}" aria-label="Delete ${escA(p.name)}">Delete Project
@@ -592,7 +594,7 @@ async function createProject() {
     const proj = await api("/projects", { method: "POST", body: { name } });
     if (S.meId !== userId) return;
     dialog.close();
-    S.projects = [{...proj, role: "owner"}, ...S.projects.filter(project => project.id !== proj.id)];
+    S.projects = [{...proj, role: "owner", has_dataset: false}, ...S.projects.filter(project => project.id !== proj.id)];
     renderDashboardProjects(S.projects);
     await loadProjectList();
     focusDatasetButton(proj.id);
@@ -603,18 +605,19 @@ async function createProject() {
   }
 }
 
-async function handleUpload(file, projectId, projectName, statusEl) {
+async function handleUpload(file, project, statusEl) {
   const userId = S.meId;
+  const path = `/projects/${project.id}/upload${project.has_dataset ? "?replace=true" : ""}`;
   setUploadStatus(`⏳ Uploading ${file.name}…`, false, statusEl);
   const form = new FormData();
   form.append("file", file);
   try {
-    const summary = await api(`/projects/${projectId}/upload?replace=true`, { method: "POST", body: form, isForm: true });
+    const summary = await api(path, { method: "POST", body: form, isForm: true });
     const withoutHighlights = summary.entities_without_offsets || 0;
     const skipped = summary.entities_skipped || 0;
     setUploadStatus(`✅ ${summary.documents_created} documents · ${summary.chunks_created} chunks · ${summary.entities_created} entities loaded`, false, statusEl);
     if (S.meId !== userId || _qs("dashboardPage").classList.contains("hidden")) return;
-    await openProject(projectId, projectName);
+    await openProject(project.id, project.name);
     const notices = [];
     if (summary.backup_version_id) notices.push("The previous dataset and reviews were saved in Versions as ‘Before dataset change’.");
     if (withoutHighlights) notices.push(`${withoutHighlights} entities could not be located in the chunk text. They are still listed under their chunks with their original names.`);
@@ -679,7 +682,7 @@ async function openProject(pid, name = "") {
     _qs("chunkPane").innerHTML = `<div class="empty-state empty-project">
       <h2>No dataset yet</h2>
       ${S.myRole === "owner" ? `<p>Choose a CSV, JSON, or JSONL file from the project card on the Dashboard.</p>
-      <button class="btn btn-primary" type="button" onclick="showDashboard(S.pid)">Go to dataset upload</button>` : "<p>The project owner can add a dataset.</p>"}
+      <button class="btn btn-primary" type="button" onclick="showDashboard(S.pid)">Dashboard →</button>` : "<p>The project owner can add a dataset.</p>"}
     </div>`;
     _qs("welcomeState").style.display = "none";
   }

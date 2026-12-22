@@ -45,7 +45,7 @@ The Google Apps Script integration has been removed from the backend. Remove `AP
 
 ## Repairing entities in an existing project
 
-Use **Change Dataset** on a project card to load a CSV, JSON, or JSONL file. When the project already has a dataset, its documents and review history are saved under **Versions** as **Before dataset change**. Unlock the project's documents before changing its dataset. The default upload API still supports repairing a matching dataset without clearing reviews. Existing sentence-based projects are retained by the database migration as chunks, and old saved versions remain inspectable and restorable.
+Use **Upload Dataset** on an empty project card to load a CSV, JSON, or JSONL file. **Change Dataset** replaces an existing dataset and saves its documents and review history under **Versions** as **Before dataset change**. Unlock the project's documents before changing its dataset. The default upload API still supports repairing a matching dataset without clearing reviews. Existing sentence-based projects are retained by the database migration as chunks, and old saved versions remain inspectable and restorable.
 
 Roles belong to projects, not accounts. Creating a project makes the creator an owner. Owners can invite owners, reviewers, or viewers. Owners manage invitations, members, and deletion; owners and reviewers may review and save versions; viewers may inspect and export.
 

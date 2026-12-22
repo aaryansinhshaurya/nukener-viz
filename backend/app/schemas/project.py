@@ -22,6 +22,10 @@ class ProjectOut(BaseModel):
     starred: bool = False
 
 
+class ProjectSummaryOut(ProjectOut):
+    has_dataset: bool = False
+
+
 class ProjectArchive(BaseModel):
     archived: bool
 

@@ -56,6 +56,16 @@ class ProjectDashboardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_dataset_presence_uses_documents_even_without_predictions(self):
+        self.assertEqual({row["name"]: row["has_dataset"] for row in self.projects()}, {"Older": False, "Newer": False})
+        rows = [{"document_id": "doc", "cleaned_content": "Document without predictions"}]
+        upload = self.client.post(f"/projects/{self.project_id}/upload", files={
+            "file": ("predictions.json", json.dumps(rows), "application/json"),
+        })
+        self.assertEqual(upload.status_code, 201, upload.text)
+        self.assertEqual(upload.json()["entities_created"], 0)
+        self.assertEqual({row["name"]: row["has_dataset"] for row in self.projects()}, {"Older": True, "Newer": False})
+
     def test_upload_reorders_projects_and_archive_preserves_data_and_personal_stars(self):
         project = f"/projects/{self.project_id}"
         self.assertEqual([row["name"] for row in self.projects()], ["Newer", "Older"])
