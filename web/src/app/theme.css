@@ -603,3 +603,21 @@ code { font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; }
 :root[data-theme="dark"] .main-header { background: none; }
 :root[data-theme="dark"] .progress-track { background: rgba(255,255,255,.1); }
 :root[data-theme="dark"] .meta-chip { background: rgba(131,178,255,.1); border-color: rgba(131,178,255,.22); }
+
+/* React controls retain the existing layout and add keyboard-accessible buttons. */
+.panel-button { width: 100%; border: 0; padding: 0; background: none; font-family: inherit; text-align: left; }
+.legend-tag { font-family: inherit; text-align: left; }
+.dashboard-card-status { order: 1; flex-basis: 100%; margin-top: 0; }
+.dashboard-card-status:empty { display: none; }
+.status-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.metric-heading { margin: 0 0 10px; font-size: 13.5px; }
+.metric-class-heading { margin-top: 18px; }
+.metric-precision { color: var(--ok); }
+.metric-coverage { color: var(--accent); }
+.metrics-scroll { overflow-x: auto; }
+.metrics-export { margin-bottom: 16px; }
+.metrics-document { margin-top: 28px; }
+.team-remove { margin-left: auto; }
+.share-description { font-size: 12.5px; color: var(--t2); margin: 2px 0 0; }
+.invite-row input { flex: 2; }
+.invite-row select, .version-label-input { flex: 1; }

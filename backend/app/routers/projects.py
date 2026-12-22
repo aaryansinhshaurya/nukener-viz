@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -14,12 +15,15 @@ from app.schemas.project import (ProjectCreate, ProjectOut, ProjectSummaryOut, I
                                  InvitationOut, InvitationLinkOut, InvitationPreviewOut, InvitationAccept,
                                  ProjectArchive, ProjectStar)
 from app.services.tokens import new_token, token_digest
+from app.services.email import email_is_configured, send_email
 from app.services.project_activity import lock_active_project
 from app.config import settings
 from app.auth.dependencies import get_current_user, require_project_role
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+logger = logging.getLogger(__name__)
 ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
+INVITATION_EXPIRY_DAYS = 7  # keep the link lifetime and email copy in sync
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
@@ -143,13 +147,16 @@ def create_share_link(
     invitation.role = payload.role
     invitation.token_hash = digest
     invitation.invited_by = membership.user_id
-    invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=INVITATION_EXPIRY_DAYS)
     invitation.accepted_at = None
     invitation.revoked_at = None
     db.add(invitation)
+    db.flush()
+    link = _invitation_link_out(invitation, raw)
+    project_name = project.name
     db.commit()
     response.headers["Cache-Control"] = "no-store"
-    return _invitation_link_out(invitation, raw)
+    return _deliver_invitation(link, project_name)
 
 
 def _invitation_out(invitation: ProjectInvitation) -> InvitationOut:
@@ -163,6 +170,26 @@ def _invitation_out(invitation: ProjectInvitation) -> InvitationOut:
 def _invitation_link_out(invitation: ProjectInvitation, raw_token: str) -> InvitationLinkOut:
     return InvitationLinkOut(**_invitation_out(invitation).model_dump(),
                              url=f"{settings.FRONTEND_URL}/?invite={quote(raw_token)}")
+
+
+def _deliver_invitation(link: InvitationLinkOut, project_name: str) -> InvitationLinkOut:
+    link.email_sent = False
+    if not email_is_configured():
+        logger.warning("Invitation email is not configured (invitation_id=%s)", link.id)
+        return link
+    try:
+        send_email(
+            link.email,
+            "Invitation to NFKD NER Review",
+            f'You have been invited to “{project_name}” as {link.role.value}.\n\n'
+            f"Accept your invitation within {INVITATION_EXPIRY_DAYS} days:\n{link.url}\n",
+        )
+    except Exception:
+        # Keep the committed link usable. Provider errors may contain sensitive data.
+        logger.warning("Invitation email delivery failed (invitation_id=%s)", link.id)
+    else:
+        link.email_sent = True
+    return link
 
 
 @router.get("/invitations/preview", response_model=InvitationPreviewOut)
@@ -197,10 +224,12 @@ def generate_invitation_link(project_id: uuid.UUID, invitation_id: uuid.UUID, re
     if row is None or row.accepted_at or row.revoked_at:
         raise HTTPException(status_code=404, detail="Pending invitation not found")
     raw, row.token_hash = new_token()
-    row.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    row.expires_at = datetime.now(timezone.utc) + timedelta(days=INVITATION_EXPIRY_DAYS)
+    link = _invitation_link_out(row, raw)
+    project_name = project.name
     db.commit()
     response.headers["Cache-Control"] = "no-store"
-    return _invitation_link_out(row, raw)
+    return _deliver_invitation(link, project_name)
 
 
 @router.delete("/{project_id}/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)

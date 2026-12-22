@@ -5,9 +5,18 @@ __pycache__/
 
 # Virtual environment
 backend/venv/
+backend/.venv/
 
 # Environment variables
+/.env
 backend/.env
+/web/.env*
+/web/.vercel/
+/web/dist/
+/web/node_modules/
+
+# Owner-supplied demo dataset
+/data/sample.json
 
 # VS Code
 .vscode/

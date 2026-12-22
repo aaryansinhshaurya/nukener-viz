@@ -49,6 +49,7 @@ class InvitationOut(BaseModel):
 
 class InvitationLinkOut(InvitationOut):
     url: str
+    email_sent: bool | None = None
 
 
 class InvitationPreviewOut(BaseModel):

@@ -23,6 +23,12 @@ class IngestionError(Exception):
         super().__init__(";\n".join(errors))
 
 
+def prepare_dataset(file_bytes: bytes, filename: str) -> tuple[list[ChunkIn], int]:
+    chunks, entities_without_offsets = align_chunks(parse_dataset(file_bytes, filename))
+    validate_chunks(chunks)
+    return chunks, entities_without_offsets
+
+
 def parse_dataset(file_bytes: bytes, filename: str) -> List[ChunkIn]:
     """Choose the dataset parser from the uploaded filename."""
     name = filename.strip().lower()

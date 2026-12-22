@@ -14,12 +14,19 @@ from app.config import settings
 from app.auth.security import hash_password, verify_password
 from app.auth.jwt_handler import create_access_token, create_refresh_token, decode_token
 from app.auth.dependencies import get_current_user
+from app.auth.rate_limit import FORGOT_PASSWORD_LIMIT, LOGIN_LIMIT, SIGNUP_LIMIT, RateLimit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 
 
-@router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+signup_rate_limit = RateLimit(SIGNUP_LIMIT)
+login_rate_limit = RateLimit(LOGIN_LIMIT)
+forgot_password_rate_limit = RateLimit(FORGOT_PASSWORD_LIMIT)
+
+
+@router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(signup_rate_limit)])
 def signup(payload: UserCreate, db: Session = Depends(get_db)):
     if len(payload.password) < 8 or len(payload.password.encode("utf-8")) > 72:
         raise HTTPException(status_code=422, detail="Password must be 8–72 bytes")
@@ -39,7 +46,7 @@ def signup(payload: UserCreate, db: Session = Depends(get_db)):
     return user
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(login_rate_limit)])
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email.lower()).first()
     if user is None or not verify_password(payload.password, user.hashed_password):
@@ -79,7 +86,7 @@ def me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
-@router.post("/forgot-password")
+@router.post("/forgot-password", dependencies=[Depends(forgot_password_rate_limit)])
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """Keep the response independent of account existence when email is available."""
     if not email_is_configured():

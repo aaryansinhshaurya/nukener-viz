@@ -10,7 +10,8 @@ from app.models.user import User
 from app.schemas.document import UploadSummary, DocumentSummaryOut, DocumentDetailOut, ChunkOut, EntityOut, ChunkIn
 from app.schemas.review import ReviewOut
 from app.auth.dependencies import require_project_role
-from app.services.ingestion import parse_dataset, align_chunks, validate_chunks, IngestionError
+from app.services.dataset_storage import stage_dataset
+from app.services.ingestion import prepare_dataset, IngestionError
 from app.services.reviews import get_latest_reviews_map
 from app.services.project_activity import lock_active_project, touch_project
 from app.services.locking import clear_inactive_project_locks, lock_manager, LockError
@@ -36,9 +37,7 @@ def upload_dataset(
     if len(raw) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Upload exceeds the configured size limit")
     try:
-        chunks = parse_dataset(raw, file.filename or "")
-        chunks, entities_without_offsets = align_chunks(chunks)
-        validate_chunks(chunks)
+        chunks, entities_without_offsets = prepare_dataset(raw, file.filename or "")
     except IngestionError as exc:
         raise HTTPException(status_code=422, detail={"errors": exc.errors}) from exc
 
@@ -66,44 +65,12 @@ def upload_dataset(
         db.commit()
         return summary
 
-    doc_map: dict[str, Document] = {}
-    entities_created = 0
-    positions: dict[str, int] = {}
-    for item in chunks:
-        if item.document_id not in doc_map:
-            document = Document(
-                project_id=project_id, doc_id_external=item.document_id,
-                source=item.source, cleaned_title=item.cleaned_title,
-            )
-            db.add(document)
-            db.flush()
-            doc_map[item.document_id] = document
-        chunk = Chunk(
-            document_id=doc_map[item.document_id].id,
-            chunk_id_external=item.chunk_id, text=item.chunk_text,
-            position=positions.get(item.document_id, 0),
-        )
-        positions[item.document_id] = chunk.position + 1
-        db.add(chunk)
-        db.flush()
-        for prediction in item.entities:
-            db.add(Entity(
-                chunk_id=chunk.id, text=prediction.entity_text,
-                normalized_text=prediction.entity_normalized_text,
-                label=prediction.entity_class,
-                start_char=prediction.start_char, end_char=prediction.end_char,
-                confidence_score=prediction.entity_confidence_score,
-            ))
-            entities_created += 1
+    summary = stage_dataset(db, project_id, chunks, entities_without_offsets)
     touch_project(db, project_id)
-    backup_id = backup.id if backup is not None else None
+    summary.backup_version_id = backup.id if backup is not None else None
     db.commit()
     background_tasks.add_task(lock_manager.broadcast, project_id, {"type": "dataset_changed"})
-    return UploadSummary(
-        documents_created=len(doc_map), chunks_created=len(chunks),
-        entities_created=entities_created, entities_without_offsets=entities_without_offsets,
-        backup_version_id=backup_id,
-    )
+    return summary
 
 
 def _add_missing_entities(db: Session, documents: list[Document], chunks: list[ChunkIn], entities_without_offsets: int) -> UploadSummary:

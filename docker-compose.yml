@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ner_platform
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Allow for database initialization on a fresh volume.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d ner_platform"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/ner_platform
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Copy .env.example to .env before starting Compose}
+      FRONTEND_URL: http://localhost:5173
+      FRONTEND_ORIGINS: http://localhost:5173
+      RESEND_API_KEY: ""
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_TLS: "false"
+      SMTP_FROM: noreply@nukener.local
+      EMAIL_FROM: ""
+    volumes:
+      - ./data:/srv/data:ro
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:5173:80"
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+volumes:
+  postgres_data:

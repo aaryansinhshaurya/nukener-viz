@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth, projects, documents, reviews, metrics, locks, versions, exports
 from app.config import settings
+from app.request_logging import RequestLoggingMiddleware, configure_uvicorn_request_logging
 
 app = FastAPI(title="NFKD NER Review API", version="0.1.0")
 
@@ -15,6 +16,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+configure_uvicorn_request_logging()
+app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(auth.router)
 app.include_router(projects.router)
