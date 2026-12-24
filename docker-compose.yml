@@ -27,14 +27,6 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Copy .env.example to .env before starting Compose}
       FRONTEND_URL: http://localhost:5173
       FRONTEND_ORIGINS: http://localhost:5173
-      RESEND_API_KEY: ""
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_USER: ""
-      SMTP_PASSWORD: ""
-      SMTP_TLS: "false"
-      SMTP_FROM: noreply@nukener.local
-      EMAIL_FROM: ""
     volumes:
       - ./data:/srv/data:ro
 
@@ -45,12 +37,6 @@ services:
         VITE_API_BASE_URL: http://localhost:8000
     ports:
       - "127.0.0.1:5173:80"
-
-  mailpit:
-    image: axllent/mailpit
-    ports:
-      - "127.0.0.1:8025:8025"
-      - "127.0.0.1:1025:1025"
 
 volumes:
   postgres_data:

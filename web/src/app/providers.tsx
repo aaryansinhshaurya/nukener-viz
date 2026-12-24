@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, endSession, onSessionEnd, refreshSession, startSession } from '../api/client'
+import { api, endSession, hasSavedSession, onSessionEnd, refreshSession, startSession } from '../api/client'
 import type { Tokens, User } from '../api/types'
 
 const themeKey = 'nfkd-viz-theme'
@@ -35,17 +35,23 @@ export function ThemeButton() {
 export function useSession() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    const unsubscribe = onSessionEnd(() => setUser(null))
+    const unsubscribe = onSessionEnd(() => {
+      setUser(null)
+      setRestoreFailed(false)
+    })
     async function restore() {
       try {
         if (await refreshSession() && !controller.signal.aborted) {
-          setUser(await api<User>('/auth/me', { signal: controller.signal }))
+          const account = await api<User>('/auth/me', { signal: controller.signal })
+          if (!controller.signal.aborted) setUser(account)
         }
       } catch {
-        if (!controller.signal.aborted) endSession()
+        if (!controller.signal.aborted && hasSavedSession()) setRestoreFailed(true)
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -55,18 +61,19 @@ export function useSession() {
       controller.abort()
       unsubscribe()
     }
-  }, [])
+  }, [restoreAttempt])
 
   async function login(email: string, password: string) {
     const tokens = await api<Tokens>('/auth/login', { auth: false, method: 'POST', body: { email, password } })
     startSession(tokens)
-    try {
-      setUser(await api<User>('/auth/me'))
-    } catch (error) {
-      endSession()
-      throw error
-    }
+    setUser(await api<User>('/auth/me'))
   }
 
-  return { user, loading, login, logout: endSession }
+  function retryRestore() {
+    setLoading(true)
+    setRestoreFailed(false)
+    setRestoreAttempt(attempt => attempt + 1)
+  }
+
+  return { user, loading, restoreFailed, retryRestore, login, logout: endSession }
 }

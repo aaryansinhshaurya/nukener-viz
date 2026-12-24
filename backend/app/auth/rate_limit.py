@@ -11,7 +11,6 @@ from fastapi import HTTPException, Request
 WINDOW_SECONDS = 60
 LOGIN_LIMIT = 10
 SIGNUP_LIMIT = 5
-FORGOT_PASSWORD_LIMIT = 5
 MAX_TRACKED_CLIENTS = 10_000  # per endpoint
 
 

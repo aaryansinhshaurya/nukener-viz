@@ -4,6 +4,6 @@
 
 `backend/` contains the FastAPI routes, domain services, SQLAlchemy models, and Alembic migrations. PostgreSQL stores users, project membership, documents, predictions, reviews, and version snapshots. The API container waits for a healthy local PostgreSQL instance and runs migrations before starting Uvicorn. A named volume retains the database across container restarts.
 
-The upload endpoint and demo seed both parse, align, and validate the dataset before inserting documents, chunks, and predictions in a transaction. The seed reads `data/sample.json` from a read-only bind mount. Mailpit captures local invitation and password reset emails, which link back to the browser app on port `5173`.
+The upload endpoint and demo seed both parse, align, and validate the dataset before inserting documents, chunks, and predictions in a transaction. The seed reads `data/sample.json` from a read-only bind mount. Project owners copy invitation links from the Team tab and share them directly.
 
 See the [README](../README.md#deployment) for the Vercel, Render, and Neon deployment configuration.

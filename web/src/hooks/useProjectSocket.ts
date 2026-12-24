@@ -44,8 +44,10 @@ export function useProjectSocket(project: string | null, onEvent: (event: Projec
         if (event.code === 4403) return
         // A rejected handshake can reach the browser as 1006 instead of 4401.
         if (event.code === 4401 && !refreshed) {
-          refreshed = true
-          if (!await refreshSession()) return
+          try {
+            if (!await refreshSession()) return
+            refreshed = true
+          } catch { /* Retry the connection after a temporary API failure. */ }
         } else if (!opened && event.code === 1006 && !refreshed) {
           // The HTTP client can distinguish an expired token from a network outage.
           try { await api('/auth/me'); refreshed = true } catch { /* Retry when the API is reachable. */ }

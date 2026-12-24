@@ -13,7 +13,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open the [review app](http://localhost:5173) and create an account. To try the upload flow, create a project and choose **Upload Dataset**. To check email, request a password reset for that account and open the [Mailpit inbox](http://localhost:8025). FastAPI serves [interactive API docs](http://localhost:8000/docs).
+Open the [review app](http://localhost:5173) and create an account. To try the upload flow, create a project and choose **Upload Dataset**. FastAPI serves [interactive API docs](http://localhost:8000/docs).
 
 ### Seed a demo project
 
@@ -32,7 +32,6 @@ flowchart LR
     Browser[Browser] -->|React app| Web[nginx locally / Vercel in production]
     Browser <-->|HTTP API and WebSocket| API[FastAPI / Render in production]
     API -->|SQLAlchemy and Alembic| DB[PostgreSQL locally / Neon in production]
-    API -->|Invitation and password reset email| Mail[Mailpit locally / Resend or SMTP in production]
 ```
 
 See [architecture and local service boundaries](docs/architecture.md) for details.
@@ -71,40 +70,32 @@ npm ci
 npm run dev
 ```
 
-Vite serves the app at `http://localhost:5173` and uses the API at `http://localhost:8000` by default. For a different API, set `VITE_API_BASE_URL` in `web/.env.local` or in the shell before starting Vite. Set the corresponding frontend origin in the API's `FRONTEND_URL` and `FRONTEND_ORIGINS`. To use the Vite server with the Compose backend, start only the backend services with `docker compose up --build db mailpit api` so port 5173 is available to Vite. [Vite environment variables](https://vite.dev/guide/env-and-mode)
+Vite serves the app at `http://localhost:5173` and uses the API at `http://localhost:8000` by default. For a different API, set `VITE_API_BASE_URL` in `web/.env.local` or in the shell before starting Vite. Set the corresponding frontend origin in the API's `FRONTEND_URL` and `FRONTEND_ORIGINS`. To use the Vite server with the Compose backend, start the backend with `docker compose up --build api` so port 5173 is available to Vite. [Vite environment variables](https://vite.dev/guide/env-and-mode)
 
 ## Environment variables
 
-The root `.env` supplies `JWT_SECRET_KEY` to Compose. Compose uses its own local database and email settings. Use [backend/.env.example](backend/.env.example) as a reference for native or hosted API environments. The browser API origin is set at build time with `VITE_API_BASE_URL`. Compose passes `http://localhost:8000`, and the Vercel build uses your Render API origin.
+The root `.env` supplies `JWT_SECRET_KEY` to Compose. Compose uses its own local database settings. Use [backend/.env.example](backend/.env.example) as a reference for native or hosted API environments. The browser API origin is set at build time with `VITE_API_BASE_URL`. Compose passes `http://localhost:8000`, and the Vercel build uses your Render API origin.
 
 | Variable | Local Compose | Hosted API |
 | --- | --- | --- |
 | `ENVIRONMENT` | `development` | `production` |
 | `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/ner_platform` | Neon connection string with TLS |
 | `JWT_SECRET_KEY` | Set in the root `.env` | Set a separate long random secret |
-| `FRONTEND_URL` | `http://localhost:5173` | Frontend origin used in email and share links |
+| `FRONTEND_URL` | `http://localhost:5173` | Frontend origin used in share links |
 | `FRONTEND_ORIGINS` | `http://localhost:5173` | Comma-separated CORS origins |
 | `MAX_UPLOAD_BYTES` | Defaults to `20971520` (20 MiB) | Set to override the default |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Empty | Resend key and verified sender when using Resend |
-| `SMTP_HOST`, `SMTP_PORT` | `mailpit`, `1025` | SMTP server and port when using SMTP |
-| `SMTP_USER`, `SMTP_PASSWORD` | Empty | Provide both if required by the SMTP provider |
-| `SMTP_FROM`, `SMTP_TLS` | `noreply@nukener.local`, `false` | SMTP sender and TLS setting required by the provider |
 
 ## Sharing projects
 
-Owners share a project from its **Team** tab. Enter a coworker's email and role, then choose **Create share link**. When email delivery is configured, the API sends the link with the project name, role, and seven-day expiry. **Copy link** is available for manual sharing, including when delivery fails.
+Owners share a project from its **Team** tab. Enter a coworker's sign-in email and role, choose **Create share link**, and use **Copy link** to share it with them directly.
 
-Choose **Generate link** for an existing pending invitation to issue and email a fresh link. Each new link expires after seven days and replaces the previous link. **Revoke** stops an unused link. The recipient signs up or signs in with the invited email and accepts the invitation to open the shared project.
+Choose **Generate link** for an existing pending invitation to get a fresh link. Each new link expires after seven days and replaces the previous link. **Revoke** stops an unused link. The recipient signs up or signs in with the invited email and accepts the invitation to open the shared project.
 
 Set `FRONTEND_URL` to the frontend origin so copied links point to the deployed app. Owners receive the raw link only when they create or regenerate it. The backend stores only its hash.
 
-## Password reset email
-
-Password reset still requires an email provider. Configure `RESEND_API_KEY` and `EMAIL_FROM` for Resend, or the SMTP settings in [backend/.env.example](backend/.env.example) on a host that permits SMTP. If no provider is configured, the password reset endpoint returns 503. Password reset links expire after one hour and are single-use. Invitations do not depend on this email configuration.
-
 ## Authentication rate limits and request logs
 
-Login allows 10 requests per minute per client IP. Signup and password reset requests each allow five. The endpoints have independent counters and return HTTP 429 with `Retry-After` when a limit is reached. The limits assume one API instance and one worker because counters live in memory.
+Login allows 10 requests per minute per client IP and signup allows five. The endpoints have independent counters and return HTTP 429 with `Retry-After` when a limit is reached. The limits assume one API instance and one worker because counters live in memory. Self-service password recovery through email has been retired.
 
 The API logs method, path, HTTP status, duration, and a generated request ID. WebSocket records capture upgrade status and duration. The request logger omits query strings, and the default Uvicorn access and WebSocket handshake entries are suppressed.
 
@@ -118,7 +109,7 @@ Roles belong to projects, not accounts. Creating a project makes the creator an 
 
 Owners can choose **Revert** next to a saved version and confirm the change. The API checks that the project is still in the state the owner confirmed and saves a backup before reverting. Active document locks block a revert. Snapshot inspection and comparison are available through the API.
 
-Owner deletion moves a project to Recently deleted. Owners may restore it for 30 days. Schedule `python -m app.maintenance` once daily on the backend host to permanently purge projects whose recovery window has expired. The maintenance command also removes old password reset records.
+Owner deletion moves a project to Recently deleted. Owners may restore it for 30 days. Schedule `python -m app.maintenance` once daily on the backend host to permanently purge projects whose recovery window has expired.
 
 ## Deployment
 

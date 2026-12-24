@@ -49,7 +49,6 @@ export interface Invitation {
 
 export interface InvitationLink extends Invitation {
   url: string
-  email_sent?: boolean
 }
 
 export interface InvitationPreview {

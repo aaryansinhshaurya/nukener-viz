@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.auth.jwt_handler import create_access_token
 from app.db import Base, get_db
 from app.main import app
-from app.models.token import PasswordReset, ProjectInvitation
+from app.models.token import ProjectInvitation
 from app.models.user import User
 from app.models.version import ProjectVersion
 
@@ -30,9 +30,7 @@ class BackendCase(unittest.TestCase):
         self.engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         self.addCleanup(self.engine.dispose)
         self.enterContext(patch.object(ProjectVersion.__table__.c.snapshot, "type", JSON()))
-        for model in (ProjectInvitation, PasswordReset):
-            self.enterContext(patch.object(model.__table__.c.expires_at, "type", _SQLiteUTC()))
-        self.enterContext(patch.object(PasswordReset.__table__.c.created_at, "type", _SQLiteUTC()))
+        self.enterContext(patch.object(ProjectInvitation.__table__.c.expires_at, "type", _SQLiteUTC()))
         Base.metadata.create_all(self.engine)
 
         def get_test_db():

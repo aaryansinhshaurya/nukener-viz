@@ -3,25 +3,23 @@ from unittest.mock import patch
 
 from fastapi import HTTPException, Request
 
-from app.auth.rate_limit import FORGOT_PASSWORD_LIMIT, LOGIN_LIMIT, SIGNUP_LIMIT, WINDOW_SECONDS, RateLimit
-from app.routers.auth import forgot_password_rate_limit, login_rate_limit, signup_rate_limit
+from app.auth.rate_limit import LOGIN_LIMIT, SIGNUP_LIMIT, WINDOW_SECONDS, RateLimit
+from app.routers.auth import login_rate_limit, signup_rate_limit
 from backend_case import BackendCase
 
 
 class AuthRateLimitTests(BackendCase):
     def setUp(self):
         super().setUp()
-        for limiter in (signup_rate_limit, login_rate_limit, forgot_password_rate_limit):
+        for limiter in (signup_rate_limit, login_rate_limit):
             self.enterContext(patch.object(limiter, "_windows", OrderedDict()))
         self.clock = self.enterContext(patch("app.auth.rate_limit.monotonic", return_value=1000.0))
-        self.enterContext(patch("app.routers.auth.email_is_configured", return_value=True))
 
     def test_auth_endpoints_have_separate_limits_and_reset_after_the_window(self):
         email = {"email": "unknown@example.com"}
         cases = (
             ("login", LOGIN_LIMIT, {**email, "password": "wrong"}, 401),
             ("signup", SIGNUP_LIMIT, {**email, "name": "Test", "password": "short"}, 422),
-            ("forgot-password", FORGOT_PASSWORD_LIMIT, email, 200),
         )
         for endpoint, limit, payload, before_limit in cases:
             with self.subTest(endpoint=endpoint):

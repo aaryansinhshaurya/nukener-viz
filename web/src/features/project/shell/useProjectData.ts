@@ -91,7 +91,6 @@ export function useProjectData(project: string, userId: string) {
         },
       }
     })
-    refresh(documentId)
   }
 
   return {

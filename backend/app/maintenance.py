@@ -7,7 +7,7 @@ from app.models.document import Document, Chunk, Entity
 from app.models.locking import DocumentLock
 from app.models.project import Project, ProjectMember
 from app.models.review import Review
-from app.models.token import ProjectInvitation, PasswordReset
+from app.models.token import ProjectInvitation
 from app.models.version import ProjectVersion
 
 
@@ -35,8 +35,6 @@ def purge_expired_projects() -> int:
             except Exception:
                 db.rollback()
                 raise
-        db.query(PasswordReset).filter(PasswordReset.expires_at < cutoff).delete(synchronize_session=False)
-        db.commit()
     return removed
 
 

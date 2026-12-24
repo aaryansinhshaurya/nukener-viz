@@ -4,7 +4,7 @@ import { EmailField, PasswordField } from './AccountFields'
 
 export type LoginAction = (email: string, password: string) => Promise<void>
 
-export function Login({ email, onLogin, onForgot }: { email?: string; onLogin: LoginAction; onForgot: () => void }) {
+export function Login({ email, onLogin }: { email?: string; onLogin: LoginAction }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -20,7 +20,7 @@ export function Login({ email, onLogin, onForgot }: { email?: string; onLogin: L
 
   return <form id="authFormLogin" onSubmit={submit}>
     <EmailField key={email} id="loginEmail" email={email} />
-    <PasswordField id="loginPassword" onForgot={onForgot} />
+    <PasswordField id="loginPassword" />
     <div className="error-text" role="alert">{error}</div>
     <button className="btn btn-primary auth-submit" type="submit" disabled={busy}>Log in <span aria-hidden="true">→</span></button>
   </form>

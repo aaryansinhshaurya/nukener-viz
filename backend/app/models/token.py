@@ -27,6 +27,8 @@ class ProjectInvitation(Base):
 
 
 class PasswordReset(Base):
+    """Legacy table retained in metadata to preserve existing databases."""
+
     __tablename__ = "password_resets"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

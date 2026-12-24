@@ -16,6 +16,10 @@ export function onSessionEnd(listener: () => void) {
 }
 
 function storeTokens(tokens: Tokens) {
+  if (typeof tokens?.access_token !== 'string' || !tokens.access_token ||
+      typeof tokens.refresh_token !== 'string' || !tokens.refresh_token) {
+    throw new Error('The API returned an invalid session response.')
+  }
   accessToken = tokens.access_token
   refreshToken = tokens.refresh_token
   accessGeneration++
@@ -36,6 +40,10 @@ export function endSession() {
   for (const listener of sessionEndListeners) listener()
 }
 
+export function hasSavedSession() {
+  return refreshToken !== null
+}
+
 export function refreshSession(): Promise<boolean> {
   if (refreshing) return refreshing
   if (!refreshToken) return Promise.resolve(false)
@@ -46,9 +54,13 @@ export function refreshSession(): Promise<boolean> {
     if (generation !== sessionGeneration) return false
     storeTokens(tokens)
     return true
-  }).catch(() => {
-    if (generation === sessionGeneration) endSession()
-    return false
+  }).catch(error => {
+    if (generation !== sessionGeneration) return false
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      endSession()
+      return false
+    }
+    throw error
   }).finally(() => {
     if (generation === sessionGeneration) refreshing = null
   })
@@ -85,14 +97,7 @@ async function request(path: string, { method = 'GET', body, auth = true, signal
   let response = await send(accessToken)
   if (auth && response.status === 401 && generation === sessionGeneration && !signal?.aborted) {
     const renewed = Boolean(accessToken && accessGeneration !== initialAccess) || await refreshSession()
-    if (generation === sessionGeneration) {
-      if (renewed && !signal?.aborted) {
-        response = await send(accessToken)
-        if (response.status === 401 && generation === sessionGeneration) endSession()
-      } else if (!renewed) {
-        endSession()
-      }
-    }
+    if (renewed && generation === sessionGeneration && !signal?.aborted) response = await send(accessToken)
   }
 
   if (auth && generation !== sessionGeneration && response.ok) {

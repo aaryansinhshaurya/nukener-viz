@@ -1,22 +1,17 @@
 import { useState } from 'react'
 
-export function EmailField({ id, email, onInput }: { id: string; email?: string; onInput?: () => void }) {
+export function EmailField({ id, email }: { id: string; email?: string }) {
   return <>
     <label className="field-label" htmlFor={id}>Email</label>
     <input className="field" id={id} name="email" type="email" placeholder="you@example.com"
-      autoComplete="username" defaultValue={email} onInput={onInput} required />
+      autoComplete="username" defaultValue={email} required />
   </>
 }
 
-export function PasswordField({ id, isNew, label = 'Password', onForgot }: {
-  id: string; isNew?: boolean; label?: string; onForgot?: () => void
-}) {
+export function PasswordField({ id, isNew }: { id: string; isNew?: boolean }) {
   const [visible, setVisible] = useState(false)
   return <>
-    <div className="auth-password-label">
-      <label className="field-label" htmlFor={id}>{label}</label>
-      {onForgot && <button className="link-btn" type="button" onClick={onForgot}>Forgot password?</button>}
-    </div>
+    <label className="field-label" htmlFor={id}>Password</label>
     <div className="password-field">
       <input className="field" id={id} name="password" type={visible ? 'text' : 'password'}
         placeholder={isNew ? 'At least 8 characters' : 'Your password'}
