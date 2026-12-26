@@ -1,131 +1,366 @@
 # NFKD-viz
+ 
+A web app for checking the output of a named entity recognition (NER) model.
+ 
+An NER model reads text and tags the entities in it. Given *"Maria joined Acme Corp in Berlin"*, it should tag *Maria* as a person, *Acme Corp* as an organization and *Berlin* as a location.
+ 
+Models get some of these wrong, so reviewers go through the tags and mark each one **correct (TP)** or **wrong (FP)**. The app turns those verdicts into precision and coverage numbers, per document and for the whole project.
+ 
+## What you can do
+ 
+- Upload a dataset (CSV or JSON) and read each document with its entities highlighted in place.
+- Review entities one by one. A verdict applies to every mention with the same class and normalized text.
+- Work as a team. Roles are per project, and a document is locked while someone reviews it.
+- Track quality in **Metrics** (current document) and **Analytics** (whole project).
+- Save versions, revert to an earlier one, and export your work as CSV, JSON or PDF.
+ 
+## Screenshots
+ 
+**Annotate.** Highlighted entities in the text, with the review panel open.
+ 
+<img width="1916" height="832" alt="image" src="https://github.com/user-attachments/assets/f59f7076-4909-490a-8d4a-a2b4fc67d848" />
 
-**NFKD NER Review**
+ 
+**Metrics.** Precision and coverage for the selected document, split by class.
+ 
+<img width="1917" height="832" alt="image" src="https://github.com/user-attachments/assets/f8eb73ef-ef56-44ee-be1f-44129fc88368" />
 
-A collaborative application for checking named entity predictions. Reviewers mark predictions as true positives (**TP**) or false positives (**FP**). The Metrics tab reports precision (`TP / (TP + FP)`) and review coverage for the selected document, with a breakdown by entity class.
+ 
+**Analytics.** The project-wide report, also exportable as a PDF.
+ 
+<img width="1917" height="547" alt="image" src="https://github.com/user-attachments/assets/5314b8dc-143f-45d3-8cb7-702541e4b753" />
 
-Open **Analytics** within a project for the project-wide review summary, precision and coverage by class, class and subtype counts, confidence versus correctness, normalization counts, and documents grouped by source. Precision is based on reviewed predictions. Under **Export Work**, download review data as CSV or JSON, or save the full analytics report as `projectname_analytics_version.pdf`. The PDF uses `current` when the workspace has no matching saved version.
+<img width="1917" height="830" alt="image" src="https://github.com/user-attachments/assets/77bc44ab-49fb-4a6f-a15b-d51c93cda658" />
 
-## Quickstart
+<img width="1876" height="395" alt="image" src="https://github.com/user-attachments/assets/e803ac32-d136-4819-8358-91fa96572ed0" />
 
-Install Docker with the Compose plugin, then run from the repository root. In PowerShell, `Copy-Item .env.example .env` also works.
+<img width="1880" height="457" alt="image" src="https://github.com/user-attachments/assets/de4c7db3-a409-446d-892a-2c3f8ecde540" />
 
+<img width="1867" height="632" alt="image" src="https://github.com/user-attachments/assets/35ecc540-1aad-4b78-8628-a8f053979a9f" />
+
+<img width="1882" height="615" alt="image" src="https://github.com/user-attachments/assets/e8717869-044c-44e1-b815-eaf76ba2cda1" />
+
+<img width="1868" height="75" alt="image" src="https://github.com/user-attachments/assets/38374c75-0bce-4a8f-970c-256fba1e960a" />
+
+**Versions.** Saved snapshots of the documents and their reviews.
+ 
+![Versions tab](docs/screenshots/versions.png)
+
+<img width="1907" height="607" alt="image" src="https://github.com/user-attachments/assets/46061af5-e2a2-491b-9ca4-b1e73972c381" />
+
+ 
+## How it fits together
+ 
+The React app in the browser talks to a FastAPI backend over REST. A WebSocket pushes lock and review changes to everyone working in the same project. All data lives in PostgreSQL.
+ 
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI["React app"]
+    end
+ 
+    subgraph Frontend host
+        Static["Static build<br/>Vercel (nginx locally)"]
+    end
+ 
+    subgraph API["FastAPI service (Render)"]
+        Core["API"]
+    end
+ 
+    DB[("PostgreSQL<br/>Neon")]
+ 
+    Static -. serves .-> UI
+    UI -->|"REST + JWT"| Core
+    UI <-->|"WebSocket"| Core
+    Core --> DB
+```
+ 
+### Inside the API
+ 
+A request passes through four layers from left to right. Each box is a module in `backend/app`.
+ 
+```mermaid
+flowchart LR
+    Req(["Request"])
+    subgraph L1["auth"]
+        direction TB
+        subgraph L1r0[" "]
+            direction LR
+            n1["JWT"] ~~~ n2["Roles"]
+        end
+        subgraph L1r1[" "]
+            direction LR
+            n3["Rate limits"]
+        end
+        L1r0 ~~~ L1r1
+    end
+    subgraph L2["routers"]
+        direction TB
+        subgraph L2r0[" "]
+            direction LR
+            n4["projects"] ~~~ n5["documents"]
+        end
+        subgraph L2r1[" "]
+            direction LR
+            n6["reviews"] ~~~ n7["metrics"]
+        end
+        subgraph L2r2[" "]
+            direction LR
+            n8["exports"] ~~~ n9["versions"]
+        end
+        subgraph L2r3[" "]
+            direction LR
+            n10["locks"]
+        end
+        L2r0 ~~~ L2r1 ~~~ L2r2 ~~~ L2r3
+    end
+    subgraph L3["services"]
+        direction TB
+        subgraph L3r0[" "]
+            direction LR
+            n11["ingestion"] ~~~ n12["reviews"]
+        end
+        subgraph L3r1[" "]
+            direction LR
+            n13["analytics"] ~~~ n14["PDF export"]
+        end
+        subgraph L3r2[" "]
+            direction LR
+            n15["versioning"] ~~~ n16["locking"]
+        end
+        L3r0 ~~~ L3r1 ~~~ L3r2
+    end
+    subgraph L4["models"]
+        direction TB
+        subgraph L4r0[" "]
+            direction LR
+            n17["user"] ~~~ n18["project"]
+        end
+        subgraph L4r1[" "]
+            direction LR
+            n19["document"] ~~~ n20["review"]
+        end
+        subgraph L4r2[" "]
+            direction LR
+            n21["version"] ~~~ n22["lock"]
+        end
+        L4r0 ~~~ L4r1 ~~~ L4r2
+    end
+    DB[("PostgreSQL")]
+    Req --> L1 --> L2 --> L3 --> L4 --> DB
+    classDef row fill:none,stroke:none
+    class L1r0,L1r1,L2r0,L2r1,L2r2,L2r3,L3r0,L3r1,L3r2,L4r0,L4r1,L4r2 row
+```
+ 
+| Layer | Job |
+| --- | --- |
+| auth | Checks who is calling and what their role allows. |
+| routers | One file per area. They take the request and call a service. |
+| services | The actual work: reading uploads, saving reviews, building analytics and PDFs, versioning, locking. |
+| models | The database tables, defined with SQLAlchemy. Alembic keeps them in sync through migrations. |
+ 
+### What is stored
+ 
+```mermaid
+erDiagram
+    USER ||--o{ MEMBERSHIP : has
+    PROJECT ||--o{ MEMBERSHIP : has
+    PROJECT ||--o{ DOCUMENT : contains
+    PROJECT ||--o{ VERSION : "saved as"
+    DOCUMENT ||--o{ ENTITY : has
+    DOCUMENT ||--o| LOCK : "held by one user"
+    ENTITY ||--o{ REVIEW : "gets verdicts"
+```
+ 
+## Using it
+ 
+1. **Sign up** and create a project. You become its owner.
+2. **Upload a dataset** from the project card.
+3. **Open a document.** It locks for you, so nobody else edits it at the same time.
+4. **Click a highlighted entity** and mark it TP or FP. Use Undo if you slip.
+5. **Check Metrics** for the current document and **Analytics** for the whole project.
+6. **Invite teammates** from the Team tab.
+7. **Save a version** when you reach a good point, and **export** from the project when you are done.
+ 
+## Input format
+ 
+Upload the original file. No preprocessing is needed. Each row or object is one whole document.
+ 
+| Format | Shape |
+| --- | --- |
+| CSV | One row per document |
+| JSON | A list of document objects |
+ 
+Fields:
+ 
+```
+source, document_id, cleaned_title, document_text, entities, triplets
+```
+ 
+`entities` is a JSON array. Each item needs `entity_text` and `entity_class`. `entity_confidence_score`, `start_char` and `end_char` are optional.
+ 
+```json
+{
+  "source": "news_feed",
+  "document_id": "D0001",
+  "cleaned_title": "Maria joins Acme",
+  "document_text": "Maria joined Acme Corp in Berlin last year.",
+  "entities": [
+    { "entity_text": "Maria", "entity_class": "PERSON", "entity_confidence_score": 0.98 },
+    { "entity_text": "Acme Corp", "entity_class": "ORGANIZATION", "entity_confidence_score": 0.95 },
+    { "entity_text": "Berlin", "entity_class": "LOCATION", "entity_confidence_score": 0.97 }
+  ]
+}
+```
+ 
+A few things to know:
+ 
+- Offsets are zero-based, count characters in `document_text`, and `end_char` is exclusive.
+- Entities are matched to the text and highlighted, including nested ones such as `New York` inside `New York Times`.
+- An entity that can't be found in the text is still kept. It is listed under the document, and the upload summary tells you how many.
+- When a text appears several times, each entity is assigned to a different occurrence where possible. If the model meant a later one, check that case by hand.
+- `triplets` is accepted and ignored.
+ 
+## Teams and sharing
+ 
+Roles belong to a project, not to an account.
+ 
+| Role | Can do |
+| --- | --- |
+| Owner | Everything: invite people, manage members, change datasets, revert versions, delete the project |
+| Reviewer | Lock documents, review entities, save versions |
+| Viewer | Read, inspect and export |
+ 
+To invite someone, open the **Team** tab, enter their email and a role, and choose **Create share link**. Copy the link and send it yourself. The app does not send email.
+ 
+The link works once and expires after seven days. **Generate link** replaces it with a fresh one, and **Revoke** cancels it. The person signs up or signs in with the invited email and accepts the invitation.
+ 
+## Datasets
+ 
+- **New project.** Use **Upload Dataset** on the project card.
+- **Replace a dataset.** Use **Change Dataset**. The current documents and reviews are saved first as a version called *Before dataset change*.
+- **Repair a dataset.** Uploading a matching file through the API fixes entities without clearing reviews.
+ 
+Unlock all documents before replacing a dataset.
+ 
+## Versions and deletion
+ 
+A version is a snapshot of the documents and their reviews. Save one any time from the top bar.
+ 
+Reverting, like changing a dataset, backs up the current state first, so it can itself be undone. It is blocked while any document is locked.
+ 
+```mermaid
+flowchart LR
+    A["Change Dataset"] --> C["Current state<br/>saved as a version"]
+    B["Revert to a version"] --> C
+    C --> D["Change applied"]
+```
+ 
+Deleting a project does not remove it straight away. It moves to **Recently deleted**, where an owner can restore it for 30 days. After that a daily cleanup job removes it for good.
+ 
+```mermaid
+stateDiagram-v2
+    [*] --> Active
+    Active --> RecentlyDeleted: Owner deletes
+    RecentlyDeleted --> Active: Restore within 30 days
+    RecentlyDeleted --> [*]: Daily cleanup after 30 days
+```
+ 
+## Security
+ 
+- Access tokens are short-lived (15 minutes) and refresh tokens last 7 days.
+- Every project route checks the caller's role.
+- Login is limited to 10 requests a minute and signup to 5, per client IP. The counters live in memory, so this assumes a single API instance.
+- Request logs record method, path, status, duration and a request ID. Query strings are left out because they can carry tokens.
+ 
+## Run it locally
+ 
+You need Docker with Compose.
+ 
 ```sh
-cp .env.example .env
+cp .env.example .env     # then set JWT_SECRET_KEY
 docker compose up --build
 ```
-
-Open the [review app](http://localhost:5173) and create an account. To try the upload flow, create a project and choose **Upload Dataset**. FastAPI serves [interactive API docs](http://localhost:8000/docs).
-
-### Seed a demo project
-
-Put the owner-supplied JSON dataset at `data/sample.json`, then run this command while Compose is up.
-
+ 
+Open [localhost:5173](http://localhost:5173) for the app. The API docs are at [localhost:8000/docs](http://localhost:8000/docs).
+ 
+To load a demo project, place your dataset at `data/sample.json` and run:
+ 
 ```sh
 docker compose exec api python -m scripts.seed
 ```
-
-Sign in locally as `ner-demo@example.com` with `nukener-demo-password` and open **NER Review Demo**. Rerunning the seed preserves the existing project and its reviews. The sample is gitignored and seeding is disabled in production.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Browser[Browser] -->|React app| Web[nginx locally / Vercel in production]
-    Browser <-->|HTTP API and WebSocket| API[FastAPI / Render in production]
-    API -->|SQLAlchemy and Alembic| DB[PostgreSQL locally / Neon in production]
-```
-
-See [architecture and local service boundaries](docs/architecture.md) for details.
-
-## Screenshots
-
-![Project dashboard showing a demo project and dataset actions](docs/screenshots/dashboard.png)
-
-![Annotation workspace with highlighted entities and the entity review panel open](docs/screenshots/annotation.png)
-
-## Input
-
-Upload CSV rows with `source, document_id, cleaned_title, chunk_id, chunk_text, entities, triplets`, JSON lists of chunk objects, or JSONL with one chunk object per line. Each row is one chunk; input row order is preserved within each document. `entities` is a JSON array containing `entity_text`, `entity_class`, and optionally `entity_confidence_score`, `start_char`, and `end_char`. Offsets are zero-based and `end_char` is exclusive. Every item in `entities` is loaded with its original text and class. Exact matches in `chunk_text` are highlighted, including nested entities such as `HTS coils` inside `3-4.5 Tesla HTS coils`; equivalent mathematical notation is also accepted. Unmatched items are listed below their chunk. The upload response reports how many entries have no text highlight. Analytics groups confidence scores from 0 to 1 into bands and gives every reviewed prediction equal weight in precision. `triplets` is accepted but ignored.
-
-Upload the original CSV, JSON, or JSONL file directly; no preprocessing script is required. Newline-delimited JSON is also accepted when saved with a `.json` extension. Repeated mentions are assigned to distinct occurrences where possible; inspect ambiguous cases if the model intended a later occurrence.
-
-## Local backend
-
-```powershell
-cd backend
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-# Set DATABASE_URL and JWT_SECRET_KEY in .env.
-.venv\Scripts\alembic.exe upgrade head
-.venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-proxy-headers --no-access-log
-```
-
-### React development server
-
-Run these commands from the repository root with Node.js 24 and the API running.
-
-```sh
-cd web
-npm ci
-npm run dev
-```
-
-Vite serves the app at `http://localhost:5173` and uses the API at `http://localhost:8000` by default. For a different API, set `VITE_API_BASE_URL` in `web/.env.local` or in the shell before starting Vite. Set the corresponding frontend origin in the API's `FRONTEND_URL` and `FRONTEND_ORIGINS`. To use the Vite server with the Compose backend, start the backend with `docker compose up --build api` so port 5173 is available to Vite. [Vite environment variables](https://vite.dev/guide/env-and-mode)
-
-## Environment variables
-
-The root `.env` supplies `JWT_SECRET_KEY` to Compose. Compose uses its own local database settings. Use [backend/.env.example](backend/.env.example) as a reference for native or hosted API environments. The browser API origin is set at build time with `VITE_API_BASE_URL`. Compose passes `http://localhost:8000`, and the Vercel build uses your Render API origin.
-
-| Variable | Local Compose | Hosted API |
-| --- | --- | --- |
-| `ENVIRONMENT` | `development` | `production` |
-| `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/ner_platform` | Neon connection string with TLS |
-| `JWT_SECRET_KEY` | Set in the root `.env` | Set a separate long random secret |
-| `FRONTEND_URL` | `http://localhost:5173` | Frontend origin used in share links |
-| `FRONTEND_ORIGINS` | `http://localhost:5173` | Comma-separated CORS origins |
-| `MAX_UPLOAD_BYTES` | Defaults to `20971520` (20 MiB) | Set to override the default |
-
-## Sharing projects
-
-Owners share a project from its **Team** tab. Enter a coworker's sign-in email and role, choose **Create share link**, and use **Copy link** to share it with them directly.
-
-Choose **Generate link** for an existing pending invitation to get a fresh link. Each new link expires after seven days and replaces the previous link. **Revoke** stops an unused link. The recipient signs up or signs in with the invited email and accepts the invitation to open the shared project.
-
-Set `FRONTEND_URL` to the frontend origin so copied links point to the deployed app. Owners receive the raw link only when they create or regenerate it. The backend stores only its hash.
-
-## Authentication rate limits and request logs
-
-Login allows 10 requests per minute per client IP and signup allows five. The endpoints have independent counters and return HTTP 429 with `Retry-After` when a limit is reached. The limits assume one API instance and one worker because counters live in memory. Self-service password recovery through email has been retired.
-
-The API logs method, path, HTTP status, duration, and a generated request ID. WebSocket records capture upgrade status and duration. The request logger omits query strings, and the default Uvicorn access and WebSocket handshake entries are suppressed.
-
-## Repairing entities in an existing project
-
-Use **Upload Dataset** on an empty project card to load a CSV, JSON, or JSONL file. **Change Dataset** replaces an existing dataset and saves its documents and review history under **Versions** as **Before dataset change**. Unlock the project's documents before changing its dataset. The default upload API still supports repairing a matching dataset without clearing reviews. Existing sentence-based projects are retained by the database migration as chunks, and old saved versions remain inspectable and restorable.
-
-Roles belong to projects, not accounts. Creating a project makes the creator an owner. Owners can invite owners, reviewers, or viewers. Owners manage invitations, members, and deletion; owners and reviewers may review and save versions; viewers may inspect and export.
-
-## Versions and deletion
-
-Owners can choose **Revert** next to a saved version and confirm the change. The API checks that the project is still in the state the owner confirmed and saves a backup before reverting. Active document locks block a revert. Snapshot inspection and comparison are available through the API.
-
-Owner deletion moves a project to Recently deleted. Owners may restore it for 30 days. Schedule `python -m app.maintenance` once daily on the backend host to permanently purge projects whose recovery window has expired.
-
+ 
+Then sign in with `ner-demo@example.com` / `nukener-demo-password`.
+ 
 ## Deployment
-
-1. **Neon.** Create a Postgres database and copy its direct connection string with TLS for `DATABASE_URL`. [Neon connection guide](https://neon.com/docs/connect/connect-from-any-app)
-2. **Render.** Use a Python web service rooted at `backend`. Set the production variables from the table, then set the build command to `pip install -r requirements.txt` and the start command to `alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --no-access-log --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-}"`. [Render FastAPI guide](https://render.com/docs/deploy-fastapi)
-3. **Vercel.** Set **Root Directory** to `web` and **Framework Preset** to **Vite**. Set `VITE_API_BASE_URL` to the HTTPS origin of the Render API. The project configuration runs `npm run build` and deploys `dist`. Set `FRONTEND_URL` and `FRONTEND_ORIGINS` on Render to the Vercel origin and redeploy the API. [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
-
-Render's public ingress forwards client addresses in `X-Forwarded-For`. The limiter uses the client address resolved by Uvicorn. Before configuring `FORWARDED_ALLOW_IPS`, confirm the connecting ingress and chain for your service, including any private-network routes. Set it to the comma-separated exact IP addresses of verified trusted proxy hops. Uvicorn 0.30.6 checks the chain from right to left with a specific allowlist. Leave the variable empty until the hops are verified. An empty setting uses the direct peer for rate limiting, so requests sharing a proxy can share a limit. Compose disables forwarded headers. [Render ingress guidance](https://render.com/articles/how-render-handles-ddos-attacks) · [Uvicorn 0.30.6 proxy handling](https://github.com/encode/uvicorn/blob/0.30.6/uvicorn/middleware/proxy_headers.py)
-
-## Checks
-
-```sh
-docker compose run --rm api python -m unittest discover -s tests -v
-docker compose run --rm api alembic heads
-npm --prefix web ci
-npm --prefix web run build
+ 
+| Part | Service | Setup |
+| --- | --- | --- |
+| Database | Neon | Create a Postgres database and copy its connection string. |
+| API | Render | Python web service, root directory `backend`. |
+| Web app | Vercel | Root directory `web`, Vite preset. |
+ 
+**Render**
+ 
+- Build command: `pip install -r requirements.txt`
+- Start command: `alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --no-access-log --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-}"`
+- Add a daily cron job that runs `python -m app.maintenance`. It removes projects deleted more than 30 days ago.
+ 
+| Variable | Value |
+| --- | --- |
+| `ENVIRONMENT` | `production` |
+| `DATABASE_URL` | Neon connection string |
+| `JWT_SECRET_KEY` | A long random secret |
+| `FRONTEND_URL` | The Vercel URL |
+| `FRONTEND_ORIGINS` | The Vercel URL (comma-separated if more than one) |
+| `MAX_UPLOAD_BYTES` | Optional. Defaults to 20 MiB. |
+ 
+**Vercel**
+ 
+- Set `VITE_API_BASE_URL` to the Render API URL.
+- Deploy the web app first, then set `FRONTEND_URL` and `FRONTEND_ORIGINS` on Render and redeploy the API.
+ 
+## Project layout
+ 
 ```
+nukener-viz/
+├── backend/                       # Python / FastAPI
+│   ├── app/
+│   │   ├── auth/                  # Login, JWTs, permissions, rate limits
+│   │   ├── models/                # SQLAlchemy database models
+│   │   ├── schemas/               # API request and response types
+│   │   ├── routers/               # Projects, documents, reviews, metrics, exports
+│   │   ├── services/              # Ingestion, analytics, PDF export, versioning
+│   │   └── main.py                # API entry point
+│   ├── alembic/                   # Database migrations
+│   ├── scripts/seed.py            # Local demo data loader
+│   ├── tests/                     # Backend tests
+│   └── Dockerfile
+│
+├── web/                           # React / TypeScript / Vite
+│   ├── src/
+│   │   ├── app/                   # App setup, routing, theme
+│   │   ├── api/                   # API client and shared types
+│   │   ├── components/            # Shared UI components
+│   │   ├── features/
+│   │   │   ├── auth/
+│   │   │   ├── dashboard/
+│   │   │   └── project/
+│   │   │       ├── shell/         # Project layout and navigation
+│   │   │       ├── annotate/      # Document and entity review
+│   │   │       ├── metrics/       # Selected document metrics
+│   │   │       ├── analytics/     # Project metrics, charts, and exports
+│   │   │       ├── team/
+│   │   │       └── versions/
+│   │   ├── hooks/                 # Document locks and WebSocket updates
+│   │   └── lib/                   # Entity spans and ontology colors
+│   ├── vercel.json
+│   └── Dockerfile
+│
+├── data/                          # Local demo dataset instructions
+├── docs/                          # Architecture and screenshots
+├── docker-compose.yml             # Local development stack
+├── .env.example
+└── README.md
+```
+ 
