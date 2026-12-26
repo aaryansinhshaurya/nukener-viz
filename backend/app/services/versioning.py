@@ -2,6 +2,7 @@ import uuid
 import hashlib
 import json
 from datetime import datetime, timezone
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.models.document import Document, Chunk, Entity, EntitySource
 from app.models.review import Review, ReviewVerdict
@@ -97,6 +98,15 @@ def list_versions(db: Session, project_id: uuid.UUID) -> list[ProjectVersion]:
         .order_by(ProjectVersion.created_at.desc())
         .all()
     )
+
+
+def matching_version_label(db: Session, project_id: uuid.UUID) -> str | None:
+    versions = select(ProjectVersion.label).where(ProjectVersion.project_id == project_id)
+    if db.scalar(versions.limit(1)) is None:
+        return None
+    snapshot = _serialize_project(db, project_id)
+    return db.scalar(versions.where(ProjectVersion.snapshot == snapshot)
+                     .order_by(ProjectVersion.created_at.desc(), ProjectVersion.id.desc()).limit(1))
 
 
 def compare_snapshots(before: dict, after: dict) -> dict:

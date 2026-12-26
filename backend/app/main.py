@@ -15,6 +15,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 configure_uvicorn_request_logging()
 app.add_middleware(RequestLoggingMiddleware)

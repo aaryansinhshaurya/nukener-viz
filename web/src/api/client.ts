@@ -124,11 +124,16 @@ export async function api<T = void>(path: string, options?: RequestOptions): Pro
   return await readBody(await request(path, options)) as T
 }
 
-export async function download(path: string, filename: string) {
-  const url = URL.createObjectURL(await (await request(path)).blob())
+export async function download(path: string, filename?: string) {
+  const response = await request(path)
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const encodedName = /filename\*=UTF-8''([^;\s]+)/i.exec(disposition)?.[1]
+  const plainName = /filename="([^"]+)"/i.exec(disposition)?.[1]
+  const outputName = filename ?? (encodedName ? decodeURIComponent(encodedName) : plainName)
+  const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url
-  link.download = filename
+  link.download = outputName ?? 'download'
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -121,9 +121,12 @@
   gap: 8px 12px;
 }
 .analytics-section-header { justify-content: space-between; }
+.analytics-export-actions { flex-wrap: wrap; }
 .analytics-section-header label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t2); }
 .analytics-section-header select { width: auto; max-width: min(54vw, 240px); padding: 6px; }
 .analytics-document-count { color: var(--t2); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.analytics-normalization-table { min-width: 300px; }
+.analytics-normalization-total { background: var(--field-surface); font-weight: 700; }
 .analytics-documents { min-width: 510px; table-layout: fixed; }
 .analytics-documents .analytics-doc-id { width: 90px; }
 .analytics-documents .analytics-doc-mentions { width: 82px; }

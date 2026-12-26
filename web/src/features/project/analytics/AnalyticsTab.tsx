@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../../../api/client'
 import type { ProjectAnalytics } from '../../../api/types'
 import { EntityBreakdown, OrganizationBreakdown } from './EntityBreakdown'
+import { ExportWork } from './ExportWork'
+import { NormalizationComparison } from './NormalizationComparison'
 import { ConfidenceQuality, ReviewResults } from './ReviewQuality'
 import { SourceDocuments } from './SourceDocuments'
 import { count } from './format'
 import './analytics.css'
 
-export function AnalyticsTab({ project, revision }: { project: string; revision: number }) {
+export function AnalyticsTab({ project, projectId, revision }: { project: string; projectId: string; revision: number }) {
   const [data, setData] = useState<ProjectAnalytics>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -49,7 +51,9 @@ export function AnalyticsTab({ project, revision }: { project: string; revision:
         <OrganizationBreakdown subtypes={data.organization_subtypes} />
       </> : <p role="status">Top-level class breakdowns will be available when the API is updated.</p>}
       <ConfidenceQuality bins={data.confidence} missing={data.missing_confidence} />
+      <NormalizationComparison totals={data.totals} classes={data.classes} />
       <SourceDocuments sources={data.sources} />
     </>}
+    <ExportWork project={project} projectId={projectId} />
   </div>
 }

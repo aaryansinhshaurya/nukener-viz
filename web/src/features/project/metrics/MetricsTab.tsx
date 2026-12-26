@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { api, documentPath, download, errorMessage } from '../../../api/client'
+import { api, documentPath, errorMessage } from '../../../api/client'
 import type { Metrics } from '../../../api/types'
 
 const precision = (value: number | null) => value === null ? '—' : (value * 100).toFixed(1) + '%'
 
-function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; heading: string; classHeading: string }) {
+function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; heading?: string; classHeading?: string }) {
   return <>
-    <h4 className="metric-heading">{heading}</h4>
+    {heading && <h4 className="metric-heading">{heading}</h4>}
     <div className="metric-cards">
       <div className="metric-card">
         <div className="metric-val metric-precision">{precision(metrics.precision)}</div>
@@ -30,9 +30,9 @@ function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; 
         <div className="metric-lbl">False positives</div>
       </div>
     </div>
-    <h4 className="metric-heading metric-class-heading">{classHeading}</h4>
+    {classHeading && <h4 className="metric-heading metric-class-heading">{classHeading}</h4>}
     {metrics.class_metrics.length > 0
-      ? <div className="metrics-scroll"><table className="metrics-table">
+      ? <div className="metrics-scroll"><table className="metrics-table" aria-label={classHeading ?? 'Project class metrics'}>
         <thead><tr><th scope="col">Class</th>
           {['True positives', 'False positives', 'Precision', 'Reviewed / Total', 'Coverage'].map(label => <th className="num" key={label} scope="col">{label}</th>)}
         </tr></thead>
@@ -47,12 +47,11 @@ function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; 
   </>
 }
 
-export function MetricsTab({ project, projectId, doc, revision }: {
-  project: string; projectId: string; doc: string | null; revision: number
+export function MetricsTab({ project, doc, revision }: {
+  project: string; doc: string | null; revision: number
 }) {
   const [result, setResult] = useState<{ all: Metrics; selected: Metrics | null }>()
   const [error, setError] = useState('')
-  const [exportError, setExportError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -68,20 +67,10 @@ export function MetricsTab({ project, projectId, doc, revision }: {
     return () => controller.abort()
   }, [project, doc, revision])
 
-  async function exportAs(format: 'csv' | 'json') {
-    setExportError('')
-    try { await download(project + '/export?format=' + format, 'ner-reviews-' + projectId + '.' + format) }
-    catch (reason) { setExportError(errorMessage(reason)) }
-  }
-
   return <div id="metricsPanel">
-    <div className="btn-group metrics-export">
-      <button className="btn btn-ghost" type="button" onClick={() => void exportAs('csv')}>Export CSV</button>
-      <button className="btn btn-ghost" type="button" onClick={() => void exportAs('json')}>Export JSON</button>
-    </div>
-    {(error || exportError) && <p className="error-text" role="alert">{error || exportError}</p>}
+    {error && <p className="error-text" role="alert">{error}</p>}
     {result ? <>
-      <MetricsSection metrics={result.all} heading="Project-wide summary" classHeading="Project metrics by class" />
+      <MetricsSection metrics={result.all} />
       {result.selected && <div className="metrics-document">
         <MetricsSection metrics={result.selected} heading={'Current document — ' + doc} classHeading="Current document metrics by class" />
       </div>}

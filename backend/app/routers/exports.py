@@ -3,23 +3,59 @@
 import csv
 import io
 import json
+import re
+import unicodedata
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.dependencies import require_project_role
 from app.db import get_db
 from app.models.document import Document, Chunk, Entity, EntitySource
-from app.models.project import ProjectMember, ProjectRole
+from app.models.project import Project, ProjectMember, ProjectRole
 from app.models.user import User
+from app.services.analytics import get_project_analytics
+from app.services.analytics_pdf import render_analytics_pdf
 from app.services.reviews import get_latest_reviews_map
+from app.services.versioning import matching_version_label
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["exports"])
 ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
 FIELDS = ["document_id", "source", "cleaned_title", "chunk_id", "chunk_text",
           "entity_text", "entity_normalized_text", "entity_class", "entity_confidence_score", "start_char", "end_char",
           "verdict", "reviewer", "review_note"]
+
+
+def _filename_part(text: str, fallback: str) -> str:
+    # Keep the entire filename within common 255-byte filename limits.
+    safe = re.sub(r"[^\w.-]+", "_", text).encode("utf-8")[:96].decode("utf-8", errors="ignore")
+    return safe.strip("_.-") or fallback
+
+
+@router.get("/analytics/export", response_class=Response, responses={200: {"content": {"application/pdf": {}}}})
+def export_analytics(project_id: uuid.UUID,
+                     _membership: ProjectMember = Depends(require_project_role(ANY_ROLE)),
+                     db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if project is None or project.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    name, updated_at = project.name, project.updated_at
+    analytics = get_project_analytics(db, project_id)
+    label = matching_version_label(db, project_id)
+    if label and db.scalar(select(Project.updated_at).where(Project.id == project_id)) != updated_at:
+        label = None
+    db.rollback()
+
+    project_part = _filename_part(name, "project")
+    version_part = _filename_part(label or "current", "current")
+    filename = f"{project_part}_analytics_{version_part}.pdf"
+    ascii_name = unicodedata.normalize("NFKD", filename).encode("ascii", errors="ignore").decode("ascii")
+    disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+    return Response(render_analytics_pdf(name, label or "Current workspace", analytics, filename),
+                    media_type="application/pdf", headers={"Content-Disposition": disposition})
 
 
 @router.get("/export")

@@ -167,8 +167,8 @@ export function ProjectPage({ project, user, initialNotice, links, rememberLink,
                     <button className="btn btn-primary" type="button" onClick={() => void leave(() => onDashboard(project.id))}>Dashboard →</button></>
                     : <p>The project owner can add a dataset.</p>}
                 </div>)}
-              {tab === 'metrics' && <MetricsTab project={path} projectId={project.id} doc={data.doc} revision={data.coverageRevision} />}
-              {tab === 'analytics' && <AnalyticsTab project={path} revision={data.coverageRevision} />}
+              {tab === 'metrics' && <MetricsTab project={path} doc={data.doc} revision={data.coverageRevision} />}
+              {tab === 'analytics' && <AnalyticsTab project={path} projectId={project.id} revision={data.coverageRevision} />}
               {tab === 'team' && data.meta && <TeamTab project={path} ownerId={data.meta.ownerId} isOwner={role === 'owner'}
                 links={links} rememberLink={rememberLink} />}
               {tab === 'versions' && <VersionsTab project={path} isOwner={role === 'owner'} canEdit={canEdit}

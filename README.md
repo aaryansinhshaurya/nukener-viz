@@ -4,7 +4,7 @@
 
 A collaborative application for checking named entity predictions. Reviewers mark predictions as true positives (**TP**) or false positives (**FP**). The metrics page reports precision (`TP / (TP + FP)`) and review coverage, both overall and by entity class.
 
-Open **Analytics** within a project for class and subtype counts, confidence versus correctness, and documents grouped by source. Precision is based on reviewed predictions. Recall and F1 are available for classes with recorded false negatives from earlier datasets.
+Open **Analytics** within a project for class and subtype counts, confidence versus correctness, before-and-after normalization counts, and documents grouped by source. Precision is based on reviewed predictions. Under **Export Work**, download review data as CSV or JSON, or save the full analytics report as `projectname_analytics_version.pdf`. The PDF uses `current` when the workspace has no matching saved version.
 
 ## Quickstart
 

@@ -8,14 +8,12 @@ export function ReviewResults({ classes }: { classes: ClassAnalytics[] }) {
   return <section className="analytics-panel" aria-labelledby="analytics-results">
       <h3 id="analytics-results">Review results by class</h3>
       {hasEntities ? <div className="metrics-scroll"><table className="metrics-table analytics-table" aria-labelledby="analytics-results">
-        <thead><tr>{['Class', 'TP', 'FP', 'FN', 'Precision', 'Recall', 'F1'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr>{['Class', 'TP', 'FP', 'FN', 'Precision'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{classes.map(item => <tr key={item.label}>
           <th scope="row">{item.label}</th><td className="num">{count(item.tp)}</td><td className="num">{count(item.fp)}</td>
           <td className="num">{count(item.fn)}</td><td className="num">{percent(item.precision)}</td>
-          <td className="num">{percent(item.recall)}</td><td className="num">{percent(item.f1)}</td>
         </tr>)}</tbody>
       </table></div> : <p className="analytics-empty">No top-level classes to evaluate yet.</p>}
-      {hasEntities && <p className="analytics-footnote">Recall and F1 require recorded false negatives.</p>}
   </section>
 }
 
