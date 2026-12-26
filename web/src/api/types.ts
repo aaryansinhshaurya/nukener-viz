@@ -146,8 +146,11 @@ export interface EntityCounts {
   normalized_unique_entities: number
 }
 
-export interface ClassAnalytics extends EntityCounts {
+export interface ClassCounts extends EntityCounts {
   label: string
+}
+
+export interface ClassAnalytics extends ClassCounts {
   tp: number
   fp: number
   fn: number
@@ -178,6 +181,8 @@ export interface AnalyticsSource {
 export interface ProjectAnalytics {
   totals: EntityCounts
   classes: ClassAnalytics[]
+  top_level_classes?: ClassAnalytics[]
+  organization_subtypes?: ClassCounts[]
   sources: AnalyticsSource[]
   confidence: ConfidenceBin[]
   missing_confidence: number

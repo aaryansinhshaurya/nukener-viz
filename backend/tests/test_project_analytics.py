@@ -105,3 +105,33 @@ class ProjectAnalyticsTests(BackendCase):
         last = after_undo["confidence"][-1]
         self.assertEqual((last["tp"], last["unreviewed"]), (0, 2))
         self.assertEqual(after_undo["sources"][0]["documents"][0]["reviewed_groups"], 1)
+
+    def test_ontology_counts_merge_subtype_aliases_and_deduplicate_within_the_parent(self):
+        government = "Government / Policy / Funding / Regulatory Agency"
+        with self.session() as db:
+            first = Document(project_id=self.project_id, doc_id_external="D1")
+            second = Document(project_id=self.project_id, doc_id_external="D2")
+            first_chunk = Chunk(document=first, chunk_id_external="01", text="Acme")
+            second_chunk = Chunk(document=second, chunk_id_external="01", text="Acme ACME")
+
+            for chunk, text, label, verdict in (
+                (first_chunk, "Acme", "Private Fusion Company", ReviewVerdict.TP),
+                (second_chunk, "Acme", "Organization and Company [Private Fusion Company]", ReviewVerdict.TP),
+                (second_chunk, "Acme", f"Organization and Company [{government}]", ReviewVerdict.FP),
+                (second_chunk, "ACME", f"Organization and Company [{government}]", ReviewVerdict.FP),
+                (second_chunk, "ACME", "Custom class", ReviewVerdict.TP),
+            ):
+                entity = Entity(chunk=chunk, text=text, normalized_text="Acme", label=label)
+                db.add(Review(entity=entity, reviewer_id=self.user.id, verdict=verdict))
+            db.commit()
+
+        result = self.analytics()
+        parent, *other_classes = result["top_level_classes"]
+        self.assertEqual(parent["label"], "Organization and Company")
+        self.assertEqual(len(other_classes), 5)
+        self.assertEqual((parent["total_entities"], parent["unique_entities"], parent["normalized_unique_entities"]),
+                         (4, 2, 1))
+        self.assertEqual((parent["tp"], parent["fp"], parent["precision"]), (2, 1, 0.6667))
+        self.assertEqual(result["totals"]["total_entities"], 5)
+        self.assertEqual([(row["label"], row["total_entities"], row["unique_entities"]) for row in result["organization_subtypes"]],
+                         [(government, 2, 2), ("Private Fusion Company", 2, 1)])

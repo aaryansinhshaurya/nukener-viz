@@ -19,12 +19,6 @@ const colors = {
 const normalize = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const ontology = new Map(Object.entries(colors).map(([label, color]) => [normalize(label), color]))
 
-export function isOrganizationClass(label: string) {
-  const key = normalize(label)
-  return ontology.get(key) === 'organization' ||
-    /^(organizations?|organisations?|org|company|companies)( |$)| (company|companies)$/.test(key)
-}
-
 export function ontologyColor(label: string) {
   const key = normalize(label)
   const exact = ontology.get(key)

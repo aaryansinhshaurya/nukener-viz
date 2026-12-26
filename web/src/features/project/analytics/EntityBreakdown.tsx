@@ -1,66 +1,55 @@
-import type { ClassAnalytics } from '../../../api/types'
-import { isOrganizationClass } from '../../../lib/ontologyColors'
+import type { ClassCounts } from '../../../api/types'
+import { SubtypeDonut } from './SubtypeDonut'
 import { count } from './format'
 
-// Space adjacent slices around the color wheel, even when there are many subtypes.
+// Space adjacent subtype slices around the color wheel.
 const subtypeColor = (index: number) => `hsl(${(213 + index * 137.5) % 360} 60% 51%)`
+const countColumns = ['total_entities', 'unique_entities'] as const
 
-export function EntityBreakdown({ classes }: { classes: ClassAnalytics[] }) {
-  const inventory = classes.filter(item => item.total_entities > 0)
-    .sort((first, second) => second.total_entities - first.total_entities)
-  const max = inventory[0]?.total_entities ?? 1
-  const subtypes = inventory.filter(item => isOrganizationClass(item.label))
-  const totals = subtypes.reduce((total, item) => ({
-    mentions: total.mentions + item.total_entities,
-    unique: total.unique + item.unique_entities,
-    normalized: total.normalized + item.normalized_unique_entities,
-  }), { mentions: 0, unique: 0, normalized: 0 })
-  let offset = 0
-  const slices = subtypes.map((item, index) => {
-    const start = offset
-    offset += item.total_entities
-    return `${subtypeColor(index)} ${start / totals.mentions}turn ${offset / totals.mentions}turn`
-  })
-
-  return <div className="analytics-grid">
-    <section className="analytics-panel" aria-labelledby="analytics-classes">
-      <h3 id="analytics-classes">Entities by class</h3>
-      <p>Unique counts are per class across the project. Normalized counts use the supplied normalized text and ignore case.</p>
-      {inventory.length ? <div className="metrics-scroll">
-        <table className="metrics-table analytics-table" aria-labelledby="analytics-classes">
-          <thead><tr><th scope="col">Class</th><th scope="col">Mentions</th><th scope="col">Unique</th>
-            <th scope="col">Normalized unique</th></tr></thead>
-          <tbody>{inventory.map(item => <tr key={item.label}>
-            <th scope="row">{item.label}</th>
-            <td className="num analytics-mention">
-              <span className="analytics-bar" aria-hidden="true"><span style={{ width: `${100 * item.total_entities / max}%` }} /></span>
-              <span>{count(item.total_entities)}</span>
-            </td>
-            <td className="num">{count(item.unique_entities)}</td>
-            <td className="num">{count(item.normalized_unique_entities)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div> : <p className="analytics-empty">No uploaded entity mentions yet.</p>}
-    </section>
-    <section className="analytics-panel" aria-labelledby="analytics-orgs">
-      <h3 id="analytics-orgs">Organization and company subtypes</h3>
-      {subtypes.length ? <>
-        <div className="analytics-ring" style={{ background: `conic-gradient(${slices.join(', ')})` }} aria-hidden="true">
-          <div><strong>{count(totals.mentions)}</strong><span>mentions</span></div>
-        </div>
-        <div className="metrics-scroll"><table className="metrics-table analytics-table" aria-labelledby="analytics-orgs">
-          <thead><tr><th scope="col">Subtype</th><th scope="col">Mentions</th><th scope="col">Unique</th>
-            <th scope="col">Normalized unique</th></tr></thead>
-          <tbody>{subtypes.map((item, index) => <tr key={item.label}>
-            <th scope="row"><span className="analytics-swatch" aria-hidden="true"
-              style={{ background: subtypeColor(index) }} />{item.label}</th>
-            <td className="num">{count(item.total_entities)}</td><td className="num">{count(item.unique_entities)}</td>
-            <td className="num">{count(item.normalized_unique_entities)}</td>
-          </tr>)}</tbody>
-          <tfoot><tr><th scope="row">Total</th><td className="num">{count(totals.mentions)}</td>
-            <td className="num">{count(totals.unique)}</td><td className="num">{count(totals.normalized)}</td></tr></tfoot>
-        </table></div>
-      </> : <p className="analytics-empty">No organization or company classes in this dataset.</p>}
-    </section>
+function CountComparison({ rows, colors, heading, labelColumn }: {
+  rows: ClassCounts[]; colors?: string[]; heading: string; labelColumn: string
+}) {
+  const max = rows.reduce((largest, row) => Math.max(largest, row.total_entities), 1)
+  return <div className="metrics-scroll">
+    <table className="metrics-table analytics-table analytics-comparison" aria-labelledby={heading}>
+      <colgroup><col className="analytics-label-column" /><col /><col /></colgroup>
+      <thead><tr><th scope="col">{labelColumn}</th><th scope="col">Total mentions</th><th scope="col">Unique entities</th></tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={row.label}>
+        <th scope="row">{colors && <span className="analytics-swatch" aria-hidden="true" style={{ background: colors[index] }} />}{row.label}</th>
+        {countColumns.map(column => <td className="num" key={column}>
+          <span className="analytics-bar-cell">
+            <span className={'analytics-bar ' + (column === 'unique_entities' ? 'analytics-bar-unique' : '')} aria-hidden="true">
+              <span style={{ width: `${100 * row[column] / max}%` }} />
+            </span>
+            <span>{count(row[column])}</span>
+          </span>
+        </td>)}
+      </tr>)}</tbody>
+    </table>
   </div>
+}
+
+export function EntityBreakdown({ classes, total }: { classes: ClassCounts[]; total: number }) {
+  const charted = classes.reduce((sum, item) => sum + item.total_entities, 0)
+  const outsideOntology = total - charted
+  return <section className="analytics-panel" aria-labelledby="analytics-classes">
+    <h3 id="analytics-classes">Entities by class</h3>
+    {charted > 0 ? <CountComparison rows={classes} heading="analytics-classes" labelColumn="Class" />
+      : <p className="analytics-empty">No mentions in the six top-level classes yet.</p>}
+    {outsideOntology > 0 && <p className="analytics-footnote">{count(outsideOntology)} {outsideOntology === 1 ? 'mention uses a label' : 'mentions use labels'} outside the six top-level classes.</p>}
+  </section>
+}
+
+export function OrganizationBreakdown({ subtypes }: { subtypes: ClassCounts[] }) {
+  const colors = subtypes.map((_, index) => subtypeColor(index))
+  return <section className="analytics-panel" aria-labelledby="analytics-orgs">
+    <h3 id="analytics-orgs">Organization and company subtypes</h3>
+    {subtypes.length ? <div className="analytics-organization">
+      <CountComparison rows={subtypes} colors={colors} heading="analytics-orgs" labelColumn="Subtype" />
+      <div className="analytics-pies">
+        <SubtypeDonut title="Total mentions" rows={subtypes} colors={colors} metric="total_entities" />
+        <SubtypeDonut title="Unique entities" rows={subtypes} colors={colors} metric="unique_entities" />
+      </div>
+    </div> : <p className="analytics-empty">No organization or company classes in this dataset.</p>}
+  </section>
 }

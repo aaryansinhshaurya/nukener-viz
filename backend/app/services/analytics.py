@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 from app.models.document import Chunk, Document, Entity, EntitySource
 from app.models.review import Review, ReviewVerdict
 from app.schemas.analytics import (
-    ClassAnalyticsOut, ConfidenceBinOut, DocumentAnalyticsOut, EntityCountsOut,
+    ClassAnalyticsOut, ClassCountsOut, ConfidenceBinOut, DocumentAnalyticsOut, EntityCountsOut,
     ProjectAnalyticsOut, SourceAnalyticsOut,
 )
+from app.services.analytics_ontology import TOP_LEVEL_CLASSES, classify_label
 from app.services.reviews import normalized_key
 
 
@@ -26,6 +27,15 @@ class _Inventory:
     total: int = 0
     raw: set[str] = field(default_factory=set)
     normalized: set[str] = field(default_factory=set)
+
+    def merge(self, other: "_Inventory") -> None:
+        self.total += other.total
+        self.raw.update(other.raw)
+        self.normalized.update(other.normalized)
+
+    def counts(self) -> dict[str, int]:
+        return dict(total_entities=self.total, unique_entities=len(self.raw),
+                    normalized_unique_entities=len(self.normalized))
 
 
 @dataclass
@@ -68,12 +78,34 @@ def _class_result(label: str, inventory: _Inventory, verdicts: Counter, fn: int)
     tp, fp = verdicts[ReviewVerdict.TP], verdicts[ReviewVerdict.FP]
     # Older projects may have recorded misses. Without those, recall is unknown.
     return ClassAnalyticsOut(
-        label=label, total_entities=inventory.total, unique_entities=len(inventory.raw),
-        normalized_unique_entities=len(inventory.normalized), tp=tp, fp=fp, fn=fn,
+        label=label, **inventory.counts(), tp=tp, fp=fp, fn=fn,
         precision=round(tp / (tp + fp), 4) if tp + fp else None,
         recall=round(tp / (tp + fn), 4) if fn else None,
         f1=round(2 * tp / (2 * tp + fp + fn), 4) if fn else None,
     )
+
+
+def _ontology_breakdowns(classes: list[ClassAnalyticsOut], inventory: dict[str, _Inventory]):
+    top_level_counts = defaultdict(_Inventory)
+    top_level_verdicts = defaultdict(Counter)
+    observed_misses = Counter()
+    subtypes = defaultdict(_Inventory)
+    for item in classes:
+        parent, subtype = classify_label(item.label)
+        if parent is None:
+            continue
+        counts = inventory[item.label]
+        top_level_counts[parent].merge(counts)
+        top_level_verdicts[parent].update({ReviewVerdict.TP: item.tp, ReviewVerdict.FP: item.fp})
+        observed_misses[parent] += item.fn
+        if subtype and counts.total:
+            subtypes[subtype].merge(counts)
+
+    top_level = [_class_result(label, top_level_counts[label], top_level_verdicts[label], observed_misses[label])
+                 for label in TOP_LEVEL_CLASSES]
+    organization_subtypes = [ClassCountsOut(label=label, **counts.counts()) for label, counts in
+                             sorted(subtypes.items(), key=lambda item: (-item[1].total, item[0].casefold()))]
+    return top_level, organization_subtypes
 
 
 def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
@@ -146,6 +178,7 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
         _class_result(label, inventory[label], class_verdicts[label], false_negatives[label])
         for label in sorted(inventory.keys() | false_negatives.keys(), key=lambda label: (label.casefold(), label))
     ]
+    top_level, organization_subtypes = _ontology_breakdowns(classes, inventory)
     return ProjectAnalyticsOut(
         totals=EntityCountsOut(
             total_entities=sum(item.total_entities for item in classes),
@@ -153,6 +186,8 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
             normalized_unique_entities=sum(item.normalized_unique_entities for item in classes),
         ),
         classes=classes,
+        top_level_classes=top_level,
+        organization_subtypes=organization_subtypes,
         sources=[SourceAnalyticsOut(source=source, documents=sorted(rows, key=lambda row: row.doc_id_external))
                  for source, rows in sorted(by_source.items(), key=lambda pair: (pair[0] is None, (pair[0] or "").casefold()))],
         confidence=bins,

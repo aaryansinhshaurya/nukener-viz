@@ -3,25 +3,28 @@ import { count, percent } from './format'
 
 const confidenceRange = (bin: ConfidenceBin) => `${percent(bin.lower)}–${percent(bin.upper)}`
 
-export function ReviewQuality({ classes, bins, missing }: { classes: ClassAnalytics[]; bins: ConfidenceBin[]; missing: number }) {
-  const maxMentions = Math.max(0, ...bins.map(bin => bin.tp + bin.fp + bin.unreviewed))
-  return <div className="analytics-grid">
-    <section className="analytics-panel" aria-labelledby="analytics-results">
+export function ReviewResults({ classes }: { classes: ClassAnalytics[] }) {
+  const hasEntities = classes.some(item => item.total_entities > 0 || item.fn > 0)
+  return <section className="analytics-panel" aria-labelledby="analytics-results">
       <h3 id="analytics-results">Review results by class</h3>
-      <p>Each verdict counts once per normalized entity per document. Recall and F1 describe recorded misses and are unavailable where none were recorded.</p>
-      {classes.length ? <div className="metrics-scroll"><table className="metrics-table analytics-table" aria-labelledby="analytics-results">
+      {hasEntities ? <div className="metrics-scroll"><table className="metrics-table analytics-table" aria-labelledby="analytics-results">
         <thead><tr>{['Class', 'TP', 'FP', 'FN', 'Precision', 'Recall', 'F1'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{classes.map(item => <tr key={item.label}>
           <th scope="row">{item.label}</th><td className="num">{count(item.tp)}</td><td className="num">{count(item.fp)}</td>
           <td className="num">{count(item.fn)}</td><td className="num">{percent(item.precision)}</td>
           <td className="num">{percent(item.recall)}</td><td className="num">{percent(item.f1)}</td>
         </tr>)}</tbody>
-      </table></div> : <p className="analytics-empty">No entity classes to evaluate yet.</p>}
-    </section>
-    <section className="analytics-panel" aria-labelledby="analytics-confidence">
+      </table></div> : <p className="analytics-empty">No top-level classes to evaluate yet.</p>}
+      {hasEntities && <p className="analytics-footnote">Recall and F1 require recorded false negatives.</p>}
+  </section>
+}
+
+export function ConfidenceQuality({ bins, missing }: { bins: ConfidenceBin[]; missing: number }) {
+  const maxMentions = Math.max(0, ...bins.map(bin => bin.tp + bin.fp + bin.unreviewed))
+  return <section className="analytics-panel" aria-labelledby="analytics-confidence">
       <h3 id="analytics-confidence">Confidence vs. correctness</h3>
       <p>Scored mentions use the current verdict of their normalized entity. Correctness is the share of reviewed mentions marked TP.</p>
-      {maxMentions > 0 ? <>
+      {maxMentions > 0 ? <div className="analytics-confidence-layout">
         <div className="analytics-histogram" aria-hidden="true">
           {bins.map(bin => <div className="analytics-bin" key={bin.lower}>
             <div className="analytics-stack">
@@ -42,8 +45,7 @@ export function ReviewQuality({ classes, bins, missing }: { classes: ClassAnalyt
             <td className="num">{percent(bin.tp + bin.fp ? bin.tp / (bin.tp + bin.fp) : null)}</td>
           </tr>)}</tbody>
         </table></div>
-      </> : <p className="analytics-empty">No mentions with confidence scores between 0 and 1.</p>}
+      </div> : <p className="analytics-empty">No mentions with confidence scores between 0 and 1.</p>}
       {missing > 0 && <p className="analytics-footnote">{count(missing)} {missing === 1 ? 'mention has' : 'mentions have'} no valid confidence score.</p>}
-    </section>
-  </div>
+  </section>
 }

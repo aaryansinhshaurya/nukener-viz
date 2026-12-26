@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../../../api/client'
 import type { ProjectAnalytics } from '../../../api/types'
-import { EntityBreakdown } from './EntityBreakdown'
-import { ReviewQuality } from './ReviewQuality'
+import { EntityBreakdown, OrganizationBreakdown } from './EntityBreakdown'
+import { ConfidenceQuality, ReviewResults } from './ReviewQuality'
 import { SourceDocuments } from './SourceDocuments'
 import { count } from './format'
 import './analytics.css'
@@ -41,8 +41,14 @@ export function AnalyticsTab({ project, revision }: { project: string; revision:
       <dl className="analytics-kpis">
         {stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{count(value)}</dd></div>)}
       </dl>
-      <EntityBreakdown classes={data.classes} />
-      <ReviewQuality classes={data.classes} bins={data.confidence} missing={data.missing_confidence} />
+      {data.top_level_classes && data.organization_subtypes ? <>
+        <div className="analytics-grid">
+          <EntityBreakdown classes={data.top_level_classes} total={data.totals.total_entities} />
+          <ReviewResults classes={data.top_level_classes} />
+        </div>
+        <OrganizationBreakdown subtypes={data.organization_subtypes} />
+      </> : <p role="status">Top-level class breakdowns will be available when the API is updated.</p>}
+      <ConfidenceQuality bins={data.confidence} missing={data.missing_confidence} />
       <SourceDocuments sources={data.sources} />
     </>}
   </div>

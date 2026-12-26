@@ -7,8 +7,11 @@ class EntityCountsOut(BaseModel):
     normalized_unique_entities: int
 
 
-class ClassAnalyticsOut(EntityCountsOut):
+class ClassCountsOut(EntityCountsOut):
     label: str
+
+
+class ClassAnalyticsOut(ClassCountsOut):
     tp: int
     fp: int
     fn: int
@@ -41,6 +44,8 @@ class SourceAnalyticsOut(BaseModel):
 class ProjectAnalyticsOut(BaseModel):
     totals: EntityCountsOut
     classes: list[ClassAnalyticsOut]
+    top_level_classes: list[ClassAnalyticsOut]
+    organization_subtypes: list[ClassCountsOut]
     sources: list[SourceAnalyticsOut]
     confidence: list[ConfidenceBinOut]
     missing_confidence: int
