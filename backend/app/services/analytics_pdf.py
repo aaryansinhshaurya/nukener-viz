@@ -12,6 +12,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, LongTable, Paragraph, SimpleDocTemplate, TableStyle
 
 from app.schemas.analytics import ClassCountsOut, EntityCountsOut, ProjectAnalyticsOut
+from app.schemas.metrics import MetricsOut
 from app.services.analytics_charts import (
     CORRECT, INK, LINE, MUTED, TOTAL, UNIQUE, INCORRECT, UNREVIEWED,
     confidence_chart, confidence_range, count_bar, subtype_colors, subtype_pies,
@@ -104,6 +105,22 @@ def _percentage(ratio: float | None) -> str:
     return "-" if ratio is None else f"{ratio:.1%}"
 
 
+def _review_metrics(metrics: MetricsOut) -> list[Flowable]:
+    scores = (_percentage(metrics.precision), f"{metrics.percent_reviewed:g}%",
+              f"{metrics.reviewed_model_entities:,}", f"{metrics.tp:,}", f"{metrics.fp:,}")
+    coverage = f"{metrics.reviewed_model_entities:,} of {metrics.total_model_entities:,} normalized entities"
+    summary = _table(("Overall precision", "Review coverage", "Reviewed entities", "True positives", "False positives"),
+                     [[_paragraph(value, SCORE) for value in scores], ("", coverage, "", "", "")],
+                     (0.2,) * 5, text_columns=(0, 1, 2, 3, 4))
+    rows = [(item.label, item.tp, item.fp, _percentage(item.precision),
+             f"{item.reviewed_model_entities:,} / {item.total_model_entities:,}", f"{item.percent_reviewed:g}%")
+            for item in metrics.class_metrics]
+    classes = _table(("Class", "True positives", "False positives", "Precision", "Reviewed / Total", "Coverage"),
+                     rows, (0.39, 0.12, 0.12, 0.11, 0.15, 0.11)) if rows else _paragraph("No normalized entities yet.")
+    return [_paragraph("Project-wide summary", HEADING), summary,
+            _paragraph("Project metrics by class", HEADING), classes]
+
+
 def _confidence(data: ProjectAnalyticsOut) -> list[Flowable]:
     section = [_paragraph("Confidence vs. correctness", HEADING)]
     if not any(bucket.tp + bucket.fp + bucket.unreviewed for bucket in data.confidence):
@@ -170,6 +187,7 @@ def render_analytics_pdf(project: str, version: str, data: ProjectAnalyticsOut, 
                                  bottomMargin=PAGE_MARGIN)
     sections = [_paragraph("Project analytics", TITLE), _paragraph(project, PROJECT),
                 _paragraph(version, NOTE), _summary(data)]
+    sections.extend(_review_metrics(data.review_metrics))
 
     sections.append(_paragraph("Entities by class", HEADING))
     charted = sum(item.total_entities for item in data.top_level_classes)
@@ -179,14 +197,6 @@ def render_analytics_pdf(project: str, version: str, data: ProjectAnalyticsOut, 
         sections.append(_paragraph("No mentions in the six top-level classes yet."))
     if data.totals.total_entities > charted:
         sections.append(_paragraph(f"Mentions outside the six top-level classes: {data.totals.total_entities - charted:,}"))
-
-    sections.append(_paragraph("Review results by class", HEADING))
-    if any(item.total_entities or item.fn for item in data.top_level_classes):
-        sections.append(_table(("Class", "TP", "FP", "FN", "Precision"),
-                               [(item.label, item.tp, item.fp, item.fn, _percentage(item.precision))
-                                for item in data.top_level_classes], (0.54, 0.1, 0.1, 0.1, 0.16)))
-    else:
-        sections.append(_paragraph("No top-level classes to evaluate yet."))
 
     sections.append(_paragraph("Organization and company subtypes", HEADING))
     if data.organization_subtypes:

@@ -13,7 +13,9 @@ from app.schemas.analytics import (
     ClassAnalyticsOut, ClassCountsOut, ConfidenceBinOut, DocumentAnalyticsOut, EntityCountsOut,
     ProjectAnalyticsOut, SourceAnalyticsOut,
 )
+from app.schemas.metrics import ClassMetricsOut, MetricsOut
 from app.services.analytics_ontology import TOP_LEVEL_CLASSES, classify_label
+from app.services.metrics import review_counts
 from app.services.reviews import normalized_key
 
 
@@ -139,7 +141,7 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
         counts.normalized.add(normalized)
 
         group = predictions[key]
-        if row.verdict in (ReviewVerdict.TP, ReviewVerdict.FP):
+        if row.verdict is not None:
             order = (row.reviewed_at, row.review_id)
             if group.review_order is None or order > group.review_order:
                 group.verdict, group.review_order = row.verdict, order
@@ -154,10 +156,12 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
     bins = [ConfidenceBinOut(lower=lower, upper=upper) for lower, upper in
             zip(CONFIDENCE_BOUNDARIES, CONFIDENCE_BOUNDARIES[1:])]
     class_verdicts = defaultdict(Counter)
+    class_prediction_groups = Counter()
     for (document_id, label, _), group in predictions.items():
         document = documents[document_id]
         document.prediction_groups += 1
-        if group.verdict is not None:
+        class_prediction_groups[label] += 1
+        if group.verdict in (ReviewVerdict.TP, ReviewVerdict.FP):
             document.reviewed_groups += 1
             class_verdicts[label][group.verdict] += 1
         for index, count in group.confidence.items():
@@ -178,6 +182,11 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
         _class_result(label, inventory[label], class_verdicts[label], false_negatives[label])
         for label in sorted(inventory.keys() | false_negatives.keys(), key=lambda label: (label.casefold(), label))
     ]
+    review_metrics = MetricsOut(
+        **review_counts(sum(item.tp for item in classes), sum(item.fp for item in classes), len(predictions)),
+        class_metrics=[ClassMetricsOut(label=item.label, **review_counts(item.tp, item.fp, class_prediction_groups[item.label]))
+                       for item in classes if class_prediction_groups[item.label]],
+    )
     top_level, organization_subtypes = _ontology_breakdowns(classes, inventory)
     return ProjectAnalyticsOut(
         totals=EntityCountsOut(
@@ -185,6 +194,7 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
             unique_entities=sum(item.unique_entities for item in classes),
             normalized_unique_entities=sum(item.normalized_unique_entities for item in classes),
         ),
+        review_metrics=review_metrics,
         classes=classes,
         top_level_classes=top_level,
         organization_subtypes=organization_subtypes,

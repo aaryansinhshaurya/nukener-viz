@@ -180,6 +180,7 @@ export interface AnalyticsSource {
 
 export interface ProjectAnalytics {
   totals: EntityCounts
+  review_metrics?: Metrics
   classes: ClassAnalytics[]
   top_level_classes?: ClassAnalytics[]
   organization_subtypes?: ClassCounts[]

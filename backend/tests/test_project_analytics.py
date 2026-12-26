@@ -77,6 +77,8 @@ class ProjectAnalyticsTests(BackendCase):
         review("Bolt", "FP")
         result = self.analytics()
         self.assertEqual(result["totals"], dict(total_entities=6, unique_entities=5, normalized_unique_entities=4))
+        review_metrics = self.client.get(self.path + "/metrics", headers=self.owner).json()
+        self.assertEqual(result["review_metrics"], review_metrics)
         company_stats = next(item for item in result["classes"] if item["label"] == company)
         self.assertEqual((company_stats["tp"], company_stats["fp"], company_stats["precision"]), (1, 1, 0.5))
         self.assertIsNone(company_stats["recall"])
@@ -105,6 +107,7 @@ class ProjectAnalyticsTests(BackendCase):
         last = after_undo["confidence"][-1]
         self.assertEqual((last["tp"], last["unreviewed"]), (0, 2))
         self.assertEqual(after_undo["sources"][0]["documents"][0]["reviewed_groups"], 1)
+        self.assertEqual(after_undo["review_metrics"], self.client.get(self.path + "/metrics", headers=self.owner).json())
 
     def test_ontology_counts_merge_subtype_aliases_and_deduplicate_within_the_parent(self):
         government = "Government / Policy / Funding / Regulatory Agency"

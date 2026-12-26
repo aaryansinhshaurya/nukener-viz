@@ -1,21 +1,7 @@
-import type { ClassAnalytics, ConfidenceBin } from '../../../api/types'
+import type { ConfidenceBin } from '../../../api/types'
 import { count, percent } from './format'
 
 const confidenceRange = (bin: ConfidenceBin) => `${percent(bin.lower)}–${percent(bin.upper)}`
-
-export function ReviewResults({ classes }: { classes: ClassAnalytics[] }) {
-  const hasEntities = classes.some(item => item.total_entities > 0 || item.fn > 0)
-  return <section className="analytics-panel" aria-labelledby="analytics-results">
-      <h3 id="analytics-results">Review results by class</h3>
-      {hasEntities ? <div className="metrics-scroll"><table className="metrics-table analytics-table" aria-labelledby="analytics-results">
-        <thead><tr>{['Class', 'TP', 'FP', 'FN', 'Precision'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{classes.map(item => <tr key={item.label}>
-          <th scope="row">{item.label}</th><td className="num">{count(item.tp)}</td><td className="num">{count(item.fp)}</td>
-          <td className="num">{count(item.fn)}</td><td className="num">{percent(item.precision)}</td>
-        </tr>)}</tbody>
-      </table></div> : <p className="analytics-empty">No top-level classes to evaluate yet.</p>}
-  </section>
-}
 
 export function ConfidenceQuality({ bins, missing }: { bins: ConfidenceBin[]; missing: number }) {
   const maxMentions = Math.max(0, ...bins.map(bin => bin.tp + bin.fp + bin.unreviewed))

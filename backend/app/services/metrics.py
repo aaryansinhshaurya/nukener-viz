@@ -51,11 +51,8 @@ def _to_units(rows: list[tuple[Entity, uuid.UUID]], latest_reviews: dict) -> dic
     return units
 
 
-def _compute_counts(entities: list[_Unit]) -> dict:
-    """Return precision and coverage counts for one collection of normalized entities."""
-    tp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.TP)
-    fp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.FP)
-    total_model = len(entities)
+def review_counts(tp: int, fp: int, total_model: int) -> dict:
+    """Return precision and coverage for a set of normalized predictions."""
     reviewed_model = tp + fp
 
     return {
@@ -69,6 +66,12 @@ def _compute_counts(entities: list[_Unit]) -> dict:
         ),
         "precision": round(tp / reviewed_model, 4) if reviewed_model > 0 else None,
     }
+
+
+def _compute_counts(entities: list[_Unit]) -> dict:
+    tp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.TP)
+    fp = sum(1 for u in entities if u.review is not None and u.review.verdict == ReviewVerdict.FP)
+    return review_counts(tp, fp, len(entities))
 
 
 def _compute_metrics_for_units(model_entities: list[_Unit]) -> MetricsResult:

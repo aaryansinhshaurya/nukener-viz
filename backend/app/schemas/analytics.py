@@ -1,5 +1,7 @@
 from pydantic import BaseModel
 
+from app.schemas.metrics import MetricsOut
+
 
 class EntityCountsOut(BaseModel):
     total_entities: int
@@ -43,6 +45,7 @@ class SourceAnalyticsOut(BaseModel):
 
 class ProjectAnalyticsOut(BaseModel):
     totals: EntityCountsOut
+    review_metrics: MetricsOut
     classes: list[ClassAnalyticsOut]
     top_level_classes: list[ClassAnalyticsOut]
     organization_subtypes: list[ClassCountsOut]

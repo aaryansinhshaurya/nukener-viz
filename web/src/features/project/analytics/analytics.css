@@ -14,9 +14,8 @@
 .analytics p { color: var(--t2); font-size: 12px; line-height: 1.45; }
 .analytics .error-text { color: var(--bad); }
 
-.analytics-grid, .analytics-kpis { display: grid; gap: 10px; }
-.analytics-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 395px), 1fr)); }
-.analytics-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); margin: 0; }
+.analytics-kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); margin: 0; }
+.analytics-review-summary > .metric-cards { margin-top: 8px; }
 .analytics-kpis > div, .analytics-panel {
   min-width: 0;
   padding: 11px 12px;
