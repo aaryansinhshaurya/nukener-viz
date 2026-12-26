@@ -44,8 +44,6 @@ Models get some of these wrong, so reviewers go through the tags and mark each o
 
 **Versions.** Saved snapshots of the documents and their reviews.
  
-![Versions tab](docs/screenshots/versions.png)
-
 <img width="1907" height="607" alt="image" src="https://github.com/user-attachments/assets/46061af5-e2a2-491b-9ca4-b1e73972c381" />
 
  
