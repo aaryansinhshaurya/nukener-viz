@@ -1,4 +1,4 @@
-# NFKD-viz
+# NFKD-NER-viz
  
 A web app for checking the output of a named entity recognition (NER) model.
  
