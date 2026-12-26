@@ -3,7 +3,7 @@ import { count, percent } from './format'
 
 const confidenceRange = (bin: ConfidenceBin) => `${percent(bin.lower)}–${percent(bin.upper)}`
 
-export function ConfidenceQuality({ bins, missing }: { bins: ConfidenceBin[]; missing: number }) {
+export function ConfidenceQuality({ bins, missing, belowRange = 0 }: { bins: ConfidenceBin[]; missing: number; belowRange?: number }) {
   const maxMentions = Math.max(0, ...bins.map(bin => bin.tp + bin.fp + bin.unreviewed))
   return <section className="analytics-panel" aria-labelledby="analytics-confidence">
       <h3 id="analytics-confidence">Confidence vs. correctness</h3>
@@ -29,7 +29,8 @@ export function ConfidenceQuality({ bins, missing }: { bins: ConfidenceBin[]; mi
             <td className="num">{percent(bin.tp + bin.fp ? bin.tp / (bin.tp + bin.fp) : null)}</td>
           </tr>)}</tbody>
         </table></div>
-      </div> : <p className="analytics-empty">No mentions with confidence scores between 0 and 1.</p>}
+      </div> : <p className="analytics-empty">No mentions in the displayed confidence bands.</p>}
       {missing > 0 && <p className="analytics-footnote">{count(missing)} {missing === 1 ? 'mention has' : 'mentions have'} no valid confidence score.</p>}
+      {belowRange > 0 && <p className="analytics-footnote">{count(belowRange)} {belowRange === 1 ? 'mention has' : 'mentions have'} confidence below 1%.</p>}
   </section>
 }

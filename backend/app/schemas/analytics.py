@@ -52,3 +52,4 @@ class ProjectAnalyticsOut(BaseModel):
     sources: list[SourceAnalyticsOut]
     confidence: list[ConfidenceBinOut]
     missing_confidence: int
+    below_range_confidence: int = 0

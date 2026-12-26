@@ -187,6 +187,7 @@ export interface ProjectAnalytics {
   sources: AnalyticsSource[]
   confidence: ConfidenceBin[]
   missing_confidence: number
+  below_range_confidence?: number
 }
 
 export interface Version {

@@ -124,7 +124,7 @@ def _review_metrics(metrics: MetricsOut) -> list[Flowable]:
 def _confidence(data: ProjectAnalyticsOut) -> list[Flowable]:
     section = [_paragraph("Confidence vs. correctness", HEADING)]
     if not any(bucket.tp + bucket.fp + bucket.unreviewed for bucket in data.confidence):
-        section.append(_paragraph("No mentions with confidence scores between 0 and 1."))
+        section.append(_paragraph("No mentions in the displayed confidence bands."))
     else:
         section.append(_paragraph("Correctness is the share of reviewed mentions marked TP.", NOTE))
         section.append(confidence_chart(data.confidence, CONTENT_WIDTH))
@@ -141,6 +141,8 @@ def _confidence(data: ProjectAnalyticsOut) -> list[Flowable]:
                               rows, (0.26, 0.13, 0.13, 0.22, 0.26)))
     if data.missing_confidence:
         section.append(_paragraph(f"Missing or invalid confidence scores: {data.missing_confidence:,}"))
+    if data.below_range_confidence:
+        section.append(_paragraph(f"Mentions with confidence below 1%: {data.below_range_confidence:,}"))
     return section
 
 
@@ -149,6 +151,33 @@ def _normalization_row(label: str, counts: EntityCountsOut) -> tuple:
     difference = after - before
     change = "Same" if difference == 0 else f"{abs(difference):,} {'fewer' if difference < 0 else 'more'}"
     return label, before, after, change if counts.total_entities else "No entities"
+
+
+def _normalization(data: ProjectAnalyticsOut) -> list[Flowable]:
+    examples = _table(("Case 1 - Text stays the same", "Case 2 - Text changes"), [[
+        Paragraph("entity_text: Original_Text<br/>normalized_entity_text: Original_Text<br/><br/>"
+                  "1 to 1. No change in the unique count.", CELL),
+        Paragraph("entity_text: Original_Text<br/>normalized_entity_text: Some_Normalized_Text<br/><br/>"
+                  "1 to 1 for this mention alone. If another mention of Original_Text keeps its original name, "
+                  "the count becomes 1 to 2.", CELL),
+    ]], (0.5, 0.5), text_columns=(0, 1))
+    project = _table(("Scope", "Before", "After", "Change"),
+                     [_normalization_row("Project total", data.totals)], (0.54, 0.13, 0.13, 0.2))
+    sections = [_paragraph("Normalization comparison", HEADING),
+                _paragraph("Counts distinct original and normalized text within each uploaded class. "
+                           "The project total adds the class counts.", NOTE),
+                examples, _paragraph("Project total", HEADING), project,
+                _paragraph("Before and after by class", HEADING)]
+    classes = [item for item in data.classes if item.total_entities]
+    if classes:
+        maximum = max(max(item.unique_entities, item.normalized_unique_entities) for item in classes)
+        chart_width = CONTENT_WIDTH * 0.23 - 12
+        rows = [(item.label, count_bar(item.unique_entities, maximum, chart_width, TOTAL),
+                 count_bar(item.normalized_unique_entities, maximum, chart_width, UNIQUE)) for item in classes]
+        sections.append(_table(("Class", "Before", "After"), rows, (0.54, 0.23, 0.23)))
+    else:
+        sections.append(_paragraph("No entities to compare yet."))
+    return sections
 
 
 def _documents_table(data: ProjectAnalyticsOut) -> LongTable:
@@ -207,11 +236,7 @@ def render_analytics_pdf(project: str, version: str, data: ProjectAnalyticsOut, 
         sections.append(_paragraph("No organization or company classes in this dataset."))
 
     sections.extend(_confidence(data))
-    sections.append(_paragraph("Normalization comparison", HEADING))
-    sections.append(_paragraph("Distinct original and normalized text within each uploaded class.", NOTE))
-    normalization = [_normalization_row("Project total", data.totals)]
-    normalization.extend(_normalization_row(item.label, item) for item in data.classes if item.total_entities)
-    sections.append(_table(("Project / Class", "Before", "After", "Change"), normalization, (0.54, 0.13, 0.13, 0.2)))
+    sections.extend(_normalization(data))
 
     sections.append(_paragraph("Documents by source", HEADING))
     if data.sources:

@@ -84,8 +84,9 @@ class ProjectAnalyticsTests(BackendCase):
         self.assertIsNone(company_stats["recall"])
         self.assertIsNone(company_stats["f1"])
         self.assertEqual(result["missing_confidence"], 1)
+        self.assertEqual(result["below_range_confidence"], 1)
         self.assertEqual([(item["tp"], item["fp"], item["unreviewed"]) for item in result["confidence"]],
-                         [(0, 0, 1), (0, 1, 0), (0, 0, 0), (0, 0, 1), (2, 0, 0)])
+                         [(0, 1, 1), (1, 0, 0), (0, 0, 0), (0, 0, 0), (1, 0, 0)])
         source, unspecified = result["sources"]
         self.assertEqual((source["source"], unspecified["source"]), ("Lab", None))
         self.assertEqual([(doc["total_entities"], doc["reviewed_groups"], doc["prediction_groups"])
@@ -105,9 +106,24 @@ class ProjectAnalyticsTests(BackendCase):
         review("ACME", None)
         after_undo = self.analytics()
         last = after_undo["confidence"][-1]
-        self.assertEqual((last["tp"], last["unreviewed"]), (0, 2))
+        self.assertEqual((last["tp"], last["unreviewed"]), (0, 1))
         self.assertEqual(after_undo["sources"][0]["documents"][0]["reviewed_groups"], 1)
         self.assertEqual(after_undo["review_metrics"], self.client.get(self.path + "/metrics", headers=self.owner).json())
+
+    def test_confidence_bands_include_lower_bound_and_accept_one_hundred_percent(self):
+        scores = (0, 0.009, 0.01, 0.799, 0.80, 0.899, 0.90, 0.949, 0.95, 0.989, 0.99, 1)
+        with self.session() as db:
+            document = Document(project_id=self.project_id, doc_id_external="D1")
+            chunk = Chunk(document=document, chunk_id_external="C1", text="Confidence samples")
+            db.add_all(Entity(chunk=chunk, text=f"Sample {index}", label="Fusion Device", confidence_score=score)
+                       for index, score in enumerate(scores))
+            db.commit()
+
+        result = self.analytics()
+        self.assertEqual([(bucket["lower"], bucket["upper"], bucket["unreviewed"]) for bucket in result["confidence"]],
+                         [(0.01, 0.80, 2), (0.80, 0.90, 2), (0.90, 0.95, 2), (0.95, 0.99, 2), (0.99, 1, 2)])
+        self.assertEqual(result["below_range_confidence"], 2)
+        self.assertEqual(result["missing_confidence"], 0)
 
     def test_ontology_counts_merge_subtype_aliases_and_deduplicate_within_the_parent(self):
         government = "Government / Policy / Funding / Regulatory Agency"

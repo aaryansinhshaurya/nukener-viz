@@ -124,8 +124,21 @@
 .analytics-section-header label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t2); }
 .analytics-section-header select { width: auto; max-width: min(54vw, 240px); padding: 6px; }
 .analytics-document-count { color: var(--t2); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.analytics-normalization-table { min-width: 300px; }
-.analytics-normalization-total { background: var(--field-surface); font-weight: 700; }
+.analytics-normalization h4 { margin: 0 0 5px; font-size: 13px; }
+.normalization-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px; }
+.normalization-examples > div, .normalization-project { padding: 9px 11px; border-radius: var(--radius-sm); background: var(--field-surface); }
+.normalization-examples dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; margin: 0 0 5px; font-size: 12px; }
+.analytics-normalization dt { color: var(--t2); }
+.analytics-normalization dd { margin: 0; overflow-wrap: anywhere; }
+.analytics-normalization > .normalization-project { margin-block: 16px; }
+.normalization-project dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.normalization-project dt { font-size: 12px; }
+.normalization-project dd { font-size: 16px; font-weight: 700; }
+.normalization-bars { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.normalization-bars li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.normalization-bars dl { margin: 3px 0 0; max-width: 640px; font-size: 12px; }
+.normalization-bars dl > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 6px; }
+.normalization-bars dd { text-align: right; font-variant-numeric: tabular-nums; }
 .analytics-documents { min-width: 510px; table-layout: fixed; }
 .analytics-documents .analytics-doc-id { width: 90px; }
 .analytics-documents .analytics-doc-mentions { width: 82px; }

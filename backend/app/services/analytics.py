@@ -19,8 +19,9 @@ from app.services.metrics import review_counts
 from app.services.reviews import normalized_key
 
 
-# Confidence is stored on a 0–1 scale. Interior boundaries go in the higher bin.
-CONFIDENCE_BOUNDARIES = (0, 0.2, 0.4, 0.6, 0.8, 1)
+# Confidence is stored on a 0–1 scale. Each band includes its lower bound,
+# and the last band also includes 100%.
+CONFIDENCE_BOUNDARIES = (0.01, 0.80, 0.90, 0.95, 0.99, 1)
 ANALYTICS_BATCH_SIZE = 1000
 
 
@@ -117,6 +118,7 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
     predictions: dict[tuple[UUID, str, str], _PredictionGroup] = defaultdict(_PredictionGroup)
     missed: set[tuple[UUID, str, str]] = set()
     missing_confidence = 0
+    below_range_confidence = 0
 
     for row in _project_rows(db, project_id):
         document = documents.get(row.document_id)
@@ -147,11 +149,13 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
                 group.verdict, group.review_order = row.verdict, order
 
         score = row.confidence_score
-        if score is not None and 0 <= score <= 1:
+        if score is None or not 0 <= score <= 1:
+            missing_confidence += 1
+        elif score < CONFIDENCE_BOUNDARIES[0]:
+            below_range_confidence += 1
+        else:
             index = bisect_right(CONFIDENCE_BOUNDARIES, score, lo=1, hi=len(CONFIDENCE_BOUNDARIES) - 1) - 1
             group.confidence[index] += 1
-        else:
-            missing_confidence += 1
 
     bins = [ConfidenceBinOut(lower=lower, upper=upper) for lower, upper in
             zip(CONFIDENCE_BOUNDARIES, CONFIDENCE_BOUNDARIES[1:])]
@@ -202,4 +206,5 @@ def get_project_analytics(db: Session, project_id: UUID) -> ProjectAnalyticsOut:
                  for source, rows in sorted(by_source.items(), key=lambda pair: (pair[0] is None, (pair[0] or "").casefold()))],
         confidence=bins,
         missing_confidence=missing_confidence,
+        below_range_confidence=below_range_confidence,
     )

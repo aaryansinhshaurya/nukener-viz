@@ -58,7 +58,7 @@ export function AnalyticsTab({ project, projectId, revision }: { project: string
         <EntityBreakdown classes={data.top_level_classes} total={data.totals.total_entities} />
         <OrganizationBreakdown subtypes={data.organization_subtypes} />
       </> : <p role="status">Top-level class breakdowns will be available when the API is updated.</p>}
-      <ConfidenceQuality bins={data.confidence} missing={data.missing_confidence} />
+      <ConfidenceQuality bins={data.confidence} missing={data.missing_confidence} belowRange={data.below_range_confidence} />
       <NormalizationComparison totals={data.totals} classes={data.classes} />
       <SourceDocuments sources={data.sources} />
     </>}
