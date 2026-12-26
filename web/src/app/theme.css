@@ -407,7 +407,7 @@ code { font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; }
 }
 .lock-chip.mine { border-color: var(--lock-mine-edge); background: var(--lock-mine-fill); color: var(--lock-mine-ink); }
 
-.tabs { display: flex; gap: 2px; background: rgba(0,0,0,.05); padding: 3px; border-radius: 12px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; background: rgba(0,0,0,.05); padding: 3px; border-radius: 12px; }
 .tab { border: none; background: none; padding: 7px 16px; border-radius: 9px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--t2); cursor: pointer; transition: background .15s, color .15s; }
 .tab:hover { color: var(--t1); }
 .tab.active { background: var(--surface); color: var(--t1); box-shadow: var(--shadow-1); }

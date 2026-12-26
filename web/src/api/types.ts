@@ -140,6 +140,49 @@ export interface Metrics extends Coverage {
   class_metrics: Array<Coverage & { label: string }>
 }
 
+export interface EntityCounts {
+  total_entities: number
+  unique_entities: number
+  normalized_unique_entities: number
+}
+
+export interface ClassAnalytics extends EntityCounts {
+  label: string
+  tp: number
+  fp: number
+  fn: number
+  precision: number | null
+  recall: number | null
+  f1: number | null
+}
+
+export interface ConfidenceBin {
+  lower: number
+  upper: number
+  tp: number
+  fp: number
+  unreviewed: number
+}
+
+export interface AnalyticsSource {
+  source: string | null
+  documents: Array<{
+    doc_id_external: string
+    cleaned_title: string | null
+    total_entities: number
+    prediction_groups: number
+    reviewed_groups: number
+  }>
+}
+
+export interface ProjectAnalytics {
+  totals: EntityCounts
+  classes: ClassAnalytics[]
+  sources: AnalyticsSource[]
+  confidence: ConfidenceBin[]
+  missing_confidence: number
+}
+
 export interface Version {
   id: string
   label: string

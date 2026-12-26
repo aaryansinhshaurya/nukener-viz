@@ -6,6 +6,7 @@ import type { ProjectTab } from '../../../components/Tabs'
 import { useDocumentLock } from '../../../hooks/useDocumentLock'
 import { useProjectSocket } from '../../../hooks/useProjectSocket'
 import { EntityLegend } from '../annotate/EntityLegend'
+import { AnalyticsTab } from '../analytics/AnalyticsTab'
 import { EntityReviewDrawer } from '../annotate/EntityReviewDrawer'
 import { entityGroups, entityKey } from '../annotate/entityGroups'
 import { TextPane } from '../annotate/TextPane'
@@ -47,7 +48,7 @@ export function ProjectPage({ project, user, initialNotice, links, rememberLink,
   const mayReview = canEdit && lock?.locked_by === user.id && !leaving
 
   function resetVisibleDataset() {
-    setTab('annotate')
+    setTab(current => current === 'analytics' ? current : 'annotate')
     setFilters(new Set())
     setEntityId(null)
     data.resetDataset()
@@ -142,7 +143,7 @@ export function ProjectPage({ project, user, initialNotice, links, rememberLink,
           }} />} />
       <main className="main">
         <div className="glass main-card">
-          <DocHeader detail={data.detail} counts={counts} lock={lock} userId={user.id} role={role} tab={tab}
+          <DocHeader detail={tab === 'analytics' ? null : data.detail} counts={counts} lock={lock} userId={user.id} role={role} tab={tab}
             busy={locks.busy || leaving} onLock={unlock => void locks.changeLock(unlock)} onTab={next => {
               setEntityId(null)
               setTab(next)
@@ -167,6 +168,7 @@ export function ProjectPage({ project, user, initialNotice, links, rememberLink,
                     : <p>The project owner can add a dataset.</p>}
                 </div>)}
               {tab === 'metrics' && <MetricsTab project={path} projectId={project.id} doc={data.doc} revision={data.coverageRevision} />}
+              {tab === 'analytics' && <AnalyticsTab project={path} revision={data.coverageRevision} />}
               {tab === 'team' && data.meta && <TeamTab project={path} ownerId={data.meta.ownerId} isOwner={role === 'owner'}
                 links={links} rememberLink={rememberLink} />}
               {tab === 'versions' && <VersionsTab project={path} isOwner={role === 'owner'} canEdit={canEdit}

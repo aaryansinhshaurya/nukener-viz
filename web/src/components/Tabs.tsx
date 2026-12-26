@@ -1,5 +1,5 @@
 export const projectTabs = {
-  annotate: 'Annotate', metrics: 'Metrics', team: 'Team', versions: 'Versions',
+  annotate: 'Annotate', metrics: 'Metrics', analytics: 'Analytics', team: 'Team', versions: 'Versions',
 }
 export type ProjectTab = keyof typeof projectTabs
 

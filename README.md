@@ -4,6 +4,8 @@
 
 A collaborative application for checking named entity predictions. Reviewers mark predictions as true positives (**TP**) or false positives (**FP**). The metrics page reports precision (`TP / (TP + FP)`) and review coverage, both overall and by entity class.
 
+Open **Analytics** within a project for class and subtype counts, confidence versus correctness, and documents grouped by source. Precision is based on reviewed predictions. Recall and F1 are available for classes with recorded false negatives from earlier datasets.
+
 ## Quickstart
 
 Install Docker with the Compose plugin, then run from the repository root. In PowerShell, `Copy-Item .env.example .env` also works.
@@ -44,7 +46,7 @@ See [architecture and local service boundaries](docs/architecture.md) for detail
 
 ## Input
 
-Upload CSV rows with `source, document_id, cleaned_title, chunk_id, chunk_text, entities, triplets`, JSON lists of chunk objects, or JSONL with one chunk object per line. Each row is one chunk; input row order is preserved within each document. `entities` is a JSON array containing `entity_text`, `entity_class`, and optionally `entity_confidence_score`, `start_char`, and `end_char`. Offsets are zero-based and `end_char` is exclusive. Every item in `entities` is loaded with its original text and class. Exact matches in `chunk_text` are highlighted, including nested entities such as `HTS coils` inside `3-4.5 Tesla HTS coils`; equivalent mathematical notation is also accepted. Unmatched items are listed below their chunk. The upload response reports how many entries have no text highlight. Confidence is displayed with the entity and does not affect reviews or metrics. `triplets` is accepted but ignored.
+Upload CSV rows with `source, document_id, cleaned_title, chunk_id, chunk_text, entities, triplets`, JSON lists of chunk objects, or JSONL with one chunk object per line. Each row is one chunk; input row order is preserved within each document. `entities` is a JSON array containing `entity_text`, `entity_class`, and optionally `entity_confidence_score`, `start_char`, and `end_char`. Offsets are zero-based and `end_char` is exclusive. Every item in `entities` is loaded with its original text and class. Exact matches in `chunk_text` are highlighted, including nested entities such as `HTS coils` inside `3-4.5 Tesla HTS coils`; equivalent mathematical notation is also accepted. Unmatched items are listed below their chunk. The upload response reports how many entries have no text highlight. Analytics groups confidence scores from 0 to 1 into bands and gives every reviewed prediction equal weight in precision. `triplets` is accepted but ignored.
 
 Upload the original CSV, JSON, or JSONL file directly; no preprocessing script is required. Newline-delimited JSON is also accepted when saved with a `.json` extension. Repeated mentions are assigned to distinct occurrences where possible; inspect ambiguous cases if the model intended a later occurrence.
 

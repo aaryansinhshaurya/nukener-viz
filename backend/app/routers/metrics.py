@@ -5,13 +5,24 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.project import ProjectMember, ProjectRole
 from app.models.document import Document
+from app.schemas.analytics import ProjectAnalyticsOut
 from app.schemas.metrics import MetricsOut
 from app.auth.dependencies import require_project_role
+from app.services.analytics import get_project_analytics
 from app.services.metrics import get_document_metrics, get_project_metrics
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["metrics"])
 
 ANY_ROLE = [ProjectRole.OWNER, ProjectRole.REVIEWER, ProjectRole.VIEWER]
+
+
+@router.get("/analytics", response_model=ProjectAnalyticsOut)
+def project_analytics(
+    project_id: uuid.UUID,
+    _membership: ProjectMember = Depends(require_project_role(ANY_ROLE)),
+    db: Session = Depends(get_db),
+):
+    return get_project_analytics(db, project_id)
 
 
 @router.get("/metrics", response_model=MetricsOut)
