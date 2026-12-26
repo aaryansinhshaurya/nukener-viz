@@ -4,9 +4,9 @@ import type { Metrics } from '../../../api/types'
 
 const precision = (value: number | null) => value === null ? '—' : (value * 100).toFixed(1) + '%'
 
-function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; heading?: string; classHeading?: string }) {
+function DocumentMetrics({ metrics, doc }: { metrics: Metrics; doc: string }) {
   return <>
-    {heading && <h4 className="metric-heading">{heading}</h4>}
+    <h4 className="metric-heading">Current document — {doc}</h4>
     <div className="metric-cards">
       <div className="metric-card">
         <div className="metric-val metric-precision">{precision(metrics.precision)}</div>
@@ -30,9 +30,9 @@ function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; 
         <div className="metric-lbl">False positives</div>
       </div>
     </div>
-    {classHeading && <h4 className="metric-heading metric-class-heading">{classHeading}</h4>}
+    <h4 id="document-metrics-by-class" className="metric-heading metric-class-heading">Current document metrics by class</h4>
     {metrics.class_metrics.length > 0
-      ? <div className="metrics-scroll"><table className="metrics-table" aria-label={classHeading ?? 'Project class metrics'}>
+      ? <div className="metrics-scroll"><table className="metrics-table" aria-labelledby="document-metrics-by-class">
         <thead><tr><th scope="col">Class</th>
           {['True positives', 'False positives', 'Precision', 'Reviewed / Total', 'Coverage'].map(label => <th className="num" key={label} scope="col">{label}</th>)}
         </tr></thead>
@@ -50,30 +50,25 @@ function MetricsSection({ metrics, heading, classHeading }: { metrics: Metrics; 
 export function MetricsTab({ project, doc, revision }: {
   project: string; doc: string | null; revision: number
 }) {
-  const [result, setResult] = useState<{ all: Metrics; selected: Metrics | null }>()
-  const [error, setError] = useState('')
+  const path = doc === null ? null : documentPath(project, doc) + '/metrics'
+  const [result, setResult] = useState<{ path: string; metrics?: Metrics; error?: string }>()
+  const current = result?.path === path ? result : undefined
 
   useEffect(() => {
+    if (path === null) return
     const controller = new AbortController()
-    const options = { signal: controller.signal }
-    void Promise.all([
-      api<Metrics>(project + '/metrics', options),
-      doc ? api<Metrics>(documentPath(project, doc) + '/metrics', options) : Promise.resolve(null),
-    ]).then(([all, selected]) => {
-      if (!controller.signal.aborted) { setResult({ all, selected }); setError('') }
+    void api<Metrics>(path, { signal: controller.signal }).then(metrics => {
+      if (!controller.signal.aborted) setResult({ path, metrics })
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(errorMessage(reason))
+      if (!controller.signal.aborted) setResult({ path, error: errorMessage(reason) })
     })
     return () => controller.abort()
-  }, [project, doc, revision])
+  }, [path, revision])
 
   return <div id="metricsPanel">
-    {error && <p className="error-text" role="alert">{error}</p>}
-    {result ? <>
-      <MetricsSection metrics={result.all} />
-      {result.selected && <div className="metrics-document">
-        <MetricsSection metrics={result.selected} heading={'Current document — ' + doc} classHeading="Current document metrics by class" />
-      </div>}
-    </> : !error && <div className="empty-state" role="status">Loading metrics…</div>}
+    {doc === null ? <div className="empty-state">Select a document to see its metrics.</div>
+      : current?.error ? <p className="error-text" role="alert">{current.error}</p>
+      : current?.metrics ? <DocumentMetrics metrics={current.metrics} doc={doc} />
+      : <div className="empty-state" role="status">Loading metrics…</div>}
   </div>
 }
